@@ -24,6 +24,7 @@ import { HistoryView } from './components/HistoryView';
 import { InspectionReportView } from './components/InspectionReportView';
 import { getBotGuideBySlug, getBotGuideByUserAgent } from './shared/botGuides';
 import { recommendGeneratorTab, SAMPLE_REPORTS } from './shared/generators';
+import { decodeReportSnapshot, extractShareTokenFromHash } from './shared/reportShare';
 import type {
   CheckPriority,
   GeneratorTabId,
@@ -214,6 +215,8 @@ const SAMPLE_MANUAL_LLMS = `# Example Studio Docs
 - [よくある質問](https://staging.example.jp/faq): 導入前後の疑問と回答`;
 
 const DEFAULT_PAGE_TITLE = 'CrawlLens — 無料SEO・AI検索クローラー技術チェッカー';
+const DEFAULT_PAGE_DESCRIPTION =
+  'URLを1つ入れるだけで、Google検索・AI検索ボット（13種）の巡回可否、JavaScriptなしの初期HTML本文、基礎SEO（必須5＋推奨5）、構造化データ（JSON-LD）、llms.txtを無料で技術診断できます。';
 
 function readInitialBotSlugFromLocation(): string | null {
   if (typeof window === 'undefined') return null;
@@ -239,6 +242,7 @@ export default function App() {
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [activeReport, setActiveReport] = useState<InspectionReport | null>(null);
+  const [isSharedSnapshot, setIsSharedSnapshot] = useState(false);
   const [mobileSearchExpanded, setMobileSearchExpanded] = useState(false);
   const [generatorSeedReport, setGeneratorSeedReport] = useState<InspectionReport | null>(null);
   const [generatorInitialTab, setGeneratorInitialTab] = useState<GeneratorTabId | undefined>(undefined);
@@ -247,6 +251,19 @@ export default function App() {
   const urlInputRef = useRef<HTMLInputElement | null>(null);
   const inspectAbortRef = useRef<AbortController | null>(null);
   const initialQueryHandledRef = useRef(false);
+  const pendingReportAnchorRef = useRef<string | null>(null);
+  const openedBotFromReportRef = useRef(false);
+
+  const clearShareHash = () => {
+    try {
+      if (window.location.hash.startsWith('#share=')) {
+        const cleanHref = `${window.location.pathname}${window.location.search}`;
+        window.history.replaceState(window.history.state, '', cleanHref);
+      }
+    } catch {
+      // Ignore history restrictions in sandboxed environments
+    }
+  };
 
   const syncBotQueryParam = (slug: string | null, push: boolean) => {
     try {
@@ -277,13 +294,14 @@ export default function App() {
     syncBotQueryParam(null, false);
   };
 
-  const navigateToBotGuide = (slugOrUserAgent: string | null) => {
+  const navigateToBotGuide = (slugOrUserAgent: string | null, fromReport = false) => {
     setSection('guide');
     setMobileNavOpen(false);
+    openedBotFromReportRef.current = fromReport || (openedBotFromReportRef.current && Boolean(slugOrUserAgent));
     if (!slugOrUserAgent) {
       setSelectedBotSlug(null);
       syncBotQueryParam(null, true);
-      window.scrollTo({ top: 0, behavior: 'auto' });
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
       return;
     }
     const merged =
@@ -291,7 +309,7 @@ export default function App() {
     const resolvedSlug = merged?.guide.slug ?? null;
     setSelectedBotSlug(resolvedSlug);
     syncBotQueryParam(resolvedSlug, true);
-    window.scrollTo({ top: 0, behavior: 'auto' });
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
   };
 
   useEffect(() => {
@@ -310,23 +328,22 @@ export default function App() {
     }
   }, [history]);
 
-  // Sync canonical and og:url to the deployed origin
+  // Scroll instantly to top (or restore section anchor when returning to an active report)
   useEffect(() => {
-    const cleanUrl = `${window.location.origin}${window.location.pathname}`;
-    const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
-    if (canonical) canonical.href = cleanUrl;
-    let ogUrl = document.querySelector<HTMLMetaElement>('meta[property="og:url"]');
-    if (!ogUrl) {
-      ogUrl = document.createElement('meta');
-      ogUrl.setAttribute('property', 'og:url');
-      document.head.appendChild(ogUrl);
+    if (section === 'inspector' && pendingReportAnchorRef.current) {
+      const targetId = pendingReportAnchorRef.current;
+      pendingReportAnchorRef.current = null;
+      window.requestAnimationFrame(() => {
+        const el = document.getElementById(targetId);
+        if (el) {
+          el.scrollIntoView({ behavior: 'instant' as ScrollBehavior, block: 'start' });
+        } else {
+          window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+        }
+      });
+      return;
     }
-    ogUrl.content = cleanUrl;
-  }, []);
-
-  // Scroll to top cleanly whenever switching workspace sections or bot detail pages
-  useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'auto' });
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
   }, [section, selectedBotSlug]);
 
   // Keep browser Back/Forward in sync with ?bot=<slug> deep links
@@ -344,18 +361,43 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  // Update page title for individual bot guide pages
+  // Update page title, canonical, og:url, and meta description dynamically for each bot guide page
   const activeBotGuide = useMemo(
     () => (section === 'guide' && selectedBotSlug ? getBotGuideBySlug(selectedBotSlug) ?? null : null),
     [section, selectedBotSlug]
   );
 
   useEffect(() => {
-    if (activeBotGuide) {
-      document.title = `${activeBotGuide.definition.userAgent}（${activeBotGuide.definition.name}）とは？解説と設定 | CrawlLens`;
-    } else {
-      document.title = DEFAULT_PAGE_TITLE;
-    }
+    const baseUrl = `${window.location.origin}${window.location.pathname}`;
+    const targetUrl = activeBotGuide
+      ? `${baseUrl}?bot=${encodeURIComponent(activeBotGuide.guide.slug)}`
+      : baseUrl;
+    const targetTitle = activeBotGuide
+      ? `${activeBotGuide.definition.userAgent}（${activeBotGuide.definition.name}）とは？解説と設定 | CrawlLens`
+      : DEFAULT_PAGE_TITLE;
+    const targetDesc = activeBotGuide
+      ? `${activeBotGuide.definition.userAgent}（${activeBotGuide.definition.name}）の正体、許可・拒否の影響、robots.txt設定例を初心者向けに分かりやすく解説します。${activeBotGuide.guide.oneLineSummary}`
+      : DEFAULT_PAGE_DESCRIPTION;
+
+    document.title = targetTitle;
+
+    const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (canonical) canonical.href = targetUrl;
+
+    const ensureMeta = (attr: 'name' | 'property', key: string, value: string) => {
+      let el = document.querySelector<HTMLMetaElement>(`meta[${attr}="${key}"]`);
+      if (!el) {
+        el = document.createElement('meta');
+        el.setAttribute(attr, key);
+        document.head.appendChild(el);
+      }
+      el.content = value;
+    };
+
+    ensureMeta('name', 'description', targetDesc);
+    ensureMeta('property', 'og:url', targetUrl);
+    ensureMeta('property', 'og:title', targetTitle);
+    ensureMeta('property', 'og:description', targetDesc);
   }, [activeBotGuide]);
 
   // Abort any in-flight live inspection on unmount
@@ -435,6 +477,8 @@ export default function App() {
       }
 
       setActiveReport(data.report);
+      setIsSharedSnapshot(false);
+      clearShareHash();
       setMobileSearchExpanded(false);
       setGeneratorSeedReport(data.report);
       setHistory((prev) => {
@@ -497,6 +541,8 @@ export default function App() {
       }
 
       setActiveReport(data.report);
+      setIsSharedSnapshot(false);
+      clearShareHash();
       setMobileSearchExpanded(false);
       setGeneratorSeedReport(data.report);
       setHistory((prev) => {
@@ -515,19 +561,55 @@ export default function App() {
     }
   };
 
-  // Support shareable ?url=https://... deep links on initial page load
+  // Support shareable #share=... snapshot links and ?url=https://... deep links
   useEffect(() => {
-    if (initialQueryHandledRef.current) return;
-    initialQueryHandledRef.current = true;
-    const paramUrl = new URLSearchParams(window.location.search).get('url');
-    if (paramUrl && paramUrl.trim()) {
-      const check = normalizeAndValidateInputUrl(paramUrl);
-      if (check.ok && check.normalizedUrl) {
-        setInputMode('url');
-        setSection('inspector');
-        void runLiveInspection(check.normalizedUrl);
+    const loadFromShareHash = async (hash: string): Promise<boolean> => {
+      const token = extractShareTokenFromHash(hash);
+      if (!token) return false;
+      const decoded = await decodeReportSnapshot(token);
+      if (!decoded) {
+        setErrorMessage(
+          '共有された診断結果リンクを読み込めませんでした。URLが途中で切れている可能性があります。元のURLを入力して再診断してください。'
+        );
+        return true;
       }
+      const normalized = normalizeStoredReport(decoded);
+      setErrorMessage(null);
+      setInputMode(normalized.isManual ? 'manual' : 'url');
+      setUrlInput(normalized.finalUrl);
+      if (normalized.isManual) {
+        setManualTargetUrl(normalized.finalUrl);
+      }
+      setActiveReport(normalized);
+      setIsSharedSnapshot(true);
+      setMobileSearchExpanded(false);
+      setGeneratorSeedReport(normalized);
+      setSection('inspector');
+      return true;
+    };
+
+    if (!initialQueryHandledRef.current) {
+      initialQueryHandledRef.current = true;
+      void (async () => {
+        const handledHash = await loadFromShareHash(window.location.hash);
+        if (handledHash) return;
+        const paramUrl = new URLSearchParams(window.location.search).get('url');
+        if (paramUrl && paramUrl.trim()) {
+          const check = normalizeAndValidateInputUrl(paramUrl);
+          if (check.ok && check.normalizedUrl) {
+            setInputMode('url');
+            setSection('inspector');
+            void runLiveInspection(check.normalizedUrl);
+          }
+        }
+      })();
     }
+
+    const onHashChange = () => {
+      void loadFromShareHash(window.location.hash);
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
   const handleSubmit = (e: FormEvent) => {
@@ -543,6 +625,8 @@ export default function App() {
     setInputMode('url');
     setUrlInput(sample.finalUrl);
     setActiveReport(sample);
+    setIsSharedSnapshot(false);
+    clearShareHash();
     setMobileSearchExpanded(false);
     setGeneratorSeedReport(sample);
     setSection('inspector');
@@ -553,6 +637,8 @@ export default function App() {
     abortActiveInspection();
     setIsLoading(false);
     setActiveReport(null);
+    setIsSharedSnapshot(false);
+    clearShareHash();
     setMobileSearchExpanded(false);
     setErrorMessage(null);
     setUrlInput('');
@@ -561,12 +647,15 @@ export default function App() {
     syncBotQueryParam(null, false);
     setSection('inspector');
     setMobileNavOpen(false);
-    window.scrollTo({ top: 0, behavior: 'auto' });
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
   };
 
-  const handleOpenGeneratorForReport = (report: InspectionReport) => {
+  const handleOpenGeneratorForReport = (
+    report: InspectionReport,
+    preferredTab?: GeneratorTabId
+  ) => {
     setGeneratorSeedReport(report);
-    setGeneratorInitialTab(recommendGeneratorTab(report).tab);
+    setGeneratorInitialTab(preferredTab ?? recommendGeneratorTab(report).tab);
     navigateToSection('generator');
   };
 
@@ -580,11 +669,13 @@ export default function App() {
       setManualTargetUrl(report.finalUrl);
     }
     setActiveReport(report);
+    setIsSharedSnapshot(false);
+    clearShareHash();
     setMobileSearchExpanded(false);
     setGeneratorSeedReport(report);
     setSection('inspector');
     setMobileNavOpen(false);
-    window.scrollTo({ top: 0, behavior: 'auto' });
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
   };
 
   const handleOpenManualModeForUrl = (url: string) => {
@@ -1308,13 +1399,14 @@ export default function App() {
                   key={activeReport.id}
                   report={activeReport}
                   previousReport={previousReportForActive}
+                  isSharedSnapshot={isSharedSnapshot}
                   onOpenGeneratorForReport={handleOpenGeneratorForReport}
                   onReinspectUrl={(url) => {
                     setInputMode('url');
                     void runLiveInspection(url);
                   }}
                   onOpenManualModeForUrl={handleOpenManualModeForUrl}
-                  onOpenBotGuide={(userAgent) => navigateToBotGuide(userAgent)}
+                  onOpenBotGuide={(userAgent) => navigateToBotGuide(userAgent, true)}
                 />
               )}
             </div>
@@ -1354,12 +1446,18 @@ export default function App() {
             <BotGuideView
               selectedBotSlug={selectedBotSlug}
               hasActiveReport={Boolean(activeReport)}
-              onSelectBotSlug={navigateToBotGuide}
+              onSelectBotSlug={(slug) => navigateToBotGuide(slug, false)}
               onOpenRobotsGenerator={() => {
                 setGeneratorInitialTab('robots');
                 navigateToSection('generator');
               }}
-              onBackToReport={() => navigateToSection('inspector')}
+              onBackToReport={() => {
+                if (openedBotFromReportRef.current) {
+                  pendingReportAnchorRef.current = 'section-robots';
+                  openedBotFromReportRef.current = false;
+                }
+                navigateToSection('inspector');
+              }}
             />
           )}
         </main>

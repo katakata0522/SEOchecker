@@ -13,6 +13,7 @@ import {
 import { getAllMergedBotGuides, getBotGuideHref, type MergedBotGuide } from '../shared/botGuides';
 import { copyTextToClipboard } from '../shared/generators';
 import { safeExternalHref } from '../shared/urlSecurity';
+import { RichGlossaryText, TermTooltip } from './TermTooltip';
 
 interface BotDetailPageProps {
   merged: MergedBotGuide;
@@ -108,7 +109,10 @@ export function BotDetailPage({
         </h1>
 
         <p className="mt-3 max-w-3xl text-[15px] leading-[1.8] text-slate-700">
-          {guide.oneLineSummary}
+          <RichGlossaryText text={guide.oneLineSummary} />
+        </p>
+        <p className="mt-2.5 text-xs text-slate-400">
+          ※ 本文中の点線つき専門用語は、カーソルを合わせる（スマホはタップ）と解説が表示されます。
         </p>
       </section>
 
@@ -122,10 +126,14 @@ export function BotDetailPage({
               <span className="mr-2 font-mono text-sm font-semibold text-slate-400">01.</span>
               これって何なの？（正体と仕組み）
             </h2>
-            <p className="text-[14.5px] leading-[1.85] text-slate-700">{guide.whatIsIt}</p>
+            <p className="text-[14.5px] leading-[1.85] text-slate-700">
+              <RichGlossaryText text={guide.whatIsIt} />
+            </p>
             <div className="rounded-lg border border-slate-200/80 bg-[#FAFBFD] px-4.5 py-3.5 text-[13.5px] leading-[1.8] text-slate-700">
               <div className="text-xs font-semibold text-slate-500">裏側での動き方</div>
-              <p className="mt-1">{guide.howItWorksPlain}</p>
+              <p className="mt-1">
+                <RichGlossaryText text={guide.howItWorksPlain} />
+              </p>
             </div>
           </section>
 
@@ -142,7 +150,7 @@ export function BotDetailPage({
                   許可（Allow）にした場合
                 </div>
                 <p className="mt-2 text-[13.5px] leading-[1.8] text-slate-700">
-                  {guide.whatHappensIfAllowed}
+                  <RichGlossaryText text={guide.whatHappensIfAllowed} />
                 </p>
               </div>
               <div className="rounded-lg border border-red-200/80 bg-red-50/35 p-4.5">
@@ -151,7 +159,7 @@ export function BotDetailPage({
                   拒否（Disallow）にした場合
                 </div>
                 <p className="mt-2 text-[13.5px] leading-[1.8] text-slate-700">
-                  {guide.whatHappensIfBlocked}
+                  <RichGlossaryText text={guide.whatHappensIfBlocked} />
                 </p>
               </div>
             </div>
@@ -171,7 +179,9 @@ export function BotDetailPage({
                   <span className="mt-1 font-mono text-xs font-semibold tabular-nums text-[#1D4ED8] shrink-0">
                     {idx + 1}.
                   </span>
-                  <span>{point}</span>
+                  <span>
+                    <RichGlossaryText text={point} />
+                  </span>
                 </li>
               ))}
             </ul>
@@ -185,7 +195,9 @@ export function BotDetailPage({
             </h2>
             <div className="flex items-start gap-3 rounded-lg border border-amber-200/90 bg-amber-50/55 px-4.5 py-4 text-[13.5px] leading-[1.85] text-amber-950">
               <AlertTriangle className="mt-0.5 h-4.5 w-4.5 shrink-0 text-amber-700" aria-hidden="true" />
-              <p>{guide.vibeCodingPitfall}</p>
+              <p>
+                <RichGlossaryText text={guide.vibeCodingPitfall} />
+              </p>
             </div>
           </section>
 
@@ -202,7 +214,9 @@ export function BotDetailPage({
                   <div className="text-[14.5px] font-bold text-slate-900">
                     {item.recommendation}
                   </div>
-                  <p className="text-[13.5px] leading-[1.75] text-slate-600">{item.reason}</p>
+                  <p className="text-[13.5px] leading-[1.75] text-slate-600">
+                    <RichGlossaryText text={item.reason} />
+                  </p>
                 </div>
               ))}
             </div>
@@ -236,7 +250,9 @@ export function BotDetailPage({
                       <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     </a>
                   </div>
-                  <p className="text-[13.5px] leading-[1.75] text-slate-700">{rel.difference}</p>
+                  <p className="text-[13.5px] leading-[1.75] text-slate-700">
+                    <RichGlossaryText text={rel.difference} />
+                  </p>
                 </div>
               ))}
             </div>
@@ -250,7 +266,9 @@ export function BotDetailPage({
             <h2 className="text-[14px] font-bold text-slate-900">基本スペック</h2>
             <dl className="mt-3 divide-y divide-slate-100 text-[13px]">
               <div className="flex items-baseline justify-between gap-3 py-2.5">
-                <dt className="text-slate-500 shrink-0">User-Agent</dt>
+                <dt className="text-slate-500 shrink-0">
+                  <TermTooltip termId="user-agent">User-Agent</TermTooltip>
+                </dt>
                 <dd className="font-mono font-semibold text-slate-900 text-right break-all">
                   {definition.userAgent}
                 </dd>
@@ -276,7 +294,7 @@ export function BotDetailPage({
           <div className="rounded-xl border border-slate-200/90 bg-white p-5 space-y-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
             <div>
               <h2 className="text-[14px] font-bold text-slate-900">
-                robots.txt の書き方（単体例）
+                <TermTooltip termId="robots-txt">robots.txt</TermTooltip> の書き方（単体例）
               </h2>
               <p className="mt-1 text-xs leading-relaxed text-slate-500">
                 既存の robots.txt に追記するときの基本記述です。

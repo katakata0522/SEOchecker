@@ -8,6 +8,7 @@ import {
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { X } from 'lucide-react';
 import { getGlossaryEntry, tokenizeTextWithGlossary } from '../shared/glossary';
 
 interface TermTooltipProps {
@@ -245,17 +246,33 @@ export function TermTooltip({ termId, children, className = '' }: TermTooltipPro
               />
             )}
 
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="font-mono text-[13px] font-bold text-slate-900">
-                {entry.term}
-              </span>
-              <span className={`text-[11px] font-semibold shrink-0 ${categoryColor}`}>
-                {entry.categoryLabel}
-              </span>
-            </div>
-
-            <div className="mt-0.5 text-[11.5px] font-semibold text-slate-500">
-              {entry.reading}
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                  <span className="font-mono text-[13px] font-bold text-slate-900">
+                    {entry.term}
+                  </span>
+                  <span className={`text-[11px] font-semibold shrink-0 ${categoryColor}`}>
+                    {entry.categoryLabel}
+                  </span>
+                </div>
+                <div className="mt-0.5 text-[11.5px] font-semibold text-slate-500">
+                  {entry.reading}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  clearCloseTimer();
+                  openedByHoverRef.current = false;
+                  setOpen(false);
+                }}
+                aria-label={`${entry.term}の解説を閉じる`}
+                className="-mr-1 -mt-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
             </div>
 
             <p className="mt-2 text-[12.5px] leading-[1.7] text-slate-700">

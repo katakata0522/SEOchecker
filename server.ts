@@ -9,8 +9,9 @@ import {
   createEmptyHtmlAnalysis,
   detectPageHtmlUnavailable,
 } from './src/shared/htmlAnalyzer.ts';
+import { BOT_DETAILED_GUIDES } from './src/shared/botGuides.ts';
 import { analyzeRobotsTxt } from './src/shared/robotsParser.ts';
-import type { InspectionReport } from './src/shared/types.ts';
+import type { InspectionReport, RedirectHop } from './src/shared/types.ts';
 import {
   isBlockedIpAddress,
   normalizeAndValidateInputUrl,
@@ -138,6 +139,7 @@ interface SafeFetchResult {
   finalUrl: string;
   status: number;
   redirectCount: number;
+  redirectChain: RedirectHop[];
   elapsedMs: number;
   headers: Record<string, string>;
   body: string;
@@ -150,6 +152,7 @@ async function safeFetchPublicUrl(
 ): Promise<SafeFetchResult> {
   let currentUrl = initialUrl;
   let redirectCount = 0;
+  const redirectChain: RedirectHop[] = [];
   const startedAt = Date.now();
 
   while (redirectCount <= MAX_REDIRECTS) {
@@ -171,6 +174,8 @@ async function safeFetchPublicUrl(
       },
     });
 
+    redirectChain.push({ url: currentUrl, status: response.status });
+
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get('location');
       if (!location) {
@@ -179,6 +184,7 @@ async function safeFetchPublicUrl(
           finalUrl: currentUrl,
           status: response.status,
           redirectCount,
+          redirectChain,
           elapsedMs: Date.now() - startedAt,
           headers: headersToLowerMap(response.headers),
           body,
@@ -202,6 +208,7 @@ async function safeFetchPublicUrl(
       finalUrl: currentUrl,
       status: response.status,
       redirectCount,
+      redirectChain,
       elapsedMs: Date.now() - startedAt,
       headers: headersToLowerMap(response.headers),
       body,
@@ -296,6 +303,17 @@ async function startServer() {
   app.get('/sitemap.xml', (req, res) => {
     const origin = resolvePublicOrigin(req);
     const today = new Date().toISOString().slice(0, 10);
+    const botUrls = BOT_DETAILED_GUIDES.map(
+      (guide) =>
+        [
+          '  <url>',
+          `    <loc>${origin}/?bot=${encodeURIComponent(guide.slug)}</loc>`,
+          `    <lastmod>${today}</lastmod>`,
+          '    <changefreq>monthly</changefreq>',
+          '    <priority>0.7</priority>',
+          '  </url>',
+        ].join('\n')
+    );
     const xml = [
       '<?xml version="1.0" encoding="UTF-8"?>',
       '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
@@ -305,6 +323,7 @@ async function startServer() {
       '    <changefreq>weekly</changefreq>',
       '    <priority>1.0</priority>',
       '  </url>',
+      ...botUrls,
       '</urlset>',
       '',
     ].join('\n');
@@ -313,6 +332,10 @@ async function startServer() {
 
   app.get('/llms.txt', (req, res) => {
     const origin = resolvePublicOrigin(req);
+    const botLines = BOT_DETAILED_GUIDES.map(
+      (guide) =>
+        `- [${guide.userAgent} 解説](${origin}/?bot=${encodeURIComponent(guide.slug)}): ${guide.oneLineSummary}`
+    );
     const md = [
       '# CrawlLens — 無料SEO・AI検索クローラー技術チェッカー',
       '',
@@ -320,6 +343,9 @@ async function startServer() {
       '',
       '## 主要ページ',
       `- [CrawlLens トップ・URL診断](${origin}/): URL入力またはHTML貼り付けによる即時技術診断・修正コード生成・印刷/PDF出力`,
+      '',
+      '## 監視ボット13種の個別解説ページ',
+      ...botLines,
       '',
       '## 検証ポリシー',
       '- 公開されているHTML・robots.txt・llms.txt・sitemap.xmlの客観的な事実のみを解析して表示します。',
@@ -434,6 +460,7 @@ async function startServer() {
         origin,
         httpStatus: pageFetch.status,
         redirectCount: pageFetch.redirectCount,
+        redirectChain: pageFetch.redirectChain,
         responseTimeMs: pageFetch.elapsedMs,
         contentType: pageContentType || 'unknown',
         wafBlocked: availability.wafBlocked,

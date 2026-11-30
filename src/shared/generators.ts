@@ -163,6 +163,13 @@ export function recommendGeneratorTab(report: InspectionReport): {
   }
   const htmlUnavailable = Boolean(report.htmlUnavailable || report.wafBlocked);
   if (!htmlUnavailable) {
+    if (report.rawText.suspectedClientOnlySpa) {
+      return {
+        tab: 'spa',
+        reason:
+          'JavaScriptなしでの初期HTML本文が極端に少ないため、SPA / SSR対策（AIツール向け修正プロンプト）タブを開きました。',
+      };
+    }
     const metaIds = new Set(['title', 'description', 'canonical', 'ogp']);
     const hasMetaIssue = report.seoChecks.some(
       (c) => metaIds.has(c.id) && (c.status === 'fail' || c.status === 'warn')
@@ -170,14 +177,16 @@ export function recommendGeneratorTab(report: InspectionReport): {
     if (hasMetaIssue) {
       return {
         tab: 'meta',
-        reason: 'title・description・canonical・OGP に見直し項目があるため、<head>メタタグ生成タブを開きました。',
+        reason:
+          'title・description・canonical・OGP に見直し項目があるため、<head>メタタグ生成タブを開きました。',
       };
     }
     const ldCheck = report.seoChecks.find((c) => c.id === 'structured-data');
     if (ldCheck && (ldCheck.status === 'fail' || ldCheck.status === 'warn')) {
       return {
         tab: 'jsonld',
-        reason: '構造化データ（JSON-LD）が未検出または構文エラーのため、JSON-LD作成タブを開きました。',
+        reason:
+          '構造化データ（JSON-LD）が未検出または構文エラーのため、JSON-LD作成タブを開きました。',
       };
     }
   }
@@ -185,6 +194,57 @@ export function recommendGeneratorTab(report: InspectionReport): {
     tab: 'robots',
     reason: '現在の診断サイトのURL・タイトル情報を初期値に反映しています。',
   };
+}
+
+export type SpaFrameworkId = 'vite-react' | 'nextjs' | 'astro' | 'static-cms';
+
+export function generateSpaFixPrompt(params: {
+  framework: SpaFrameworkId;
+  targetUrl: string;
+  pageTitle: string;
+  mainCharCount: number;
+}): string {
+  const url = params.targetUrl.trim() || 'https://example.com/';
+  const title = params.pageTitle.trim() || '対象ページ';
+  const frameworkInstructions: Record<SpaFrameworkId, string[]> = {
+    'vite-react': [
+      '対象環境: Vite + React（クライアント描画 SPA）',
+      '1. 公開LP・記事・紹介ページなど検索・AI引用させたいページについて、ビルド時に静的HTMLを生成するプリレンダリング（vite-plugin-prerender / vite-ssg 等）または Express 側での SSR 出力を導入してください。',
+      '2. まずは index.html 内の <title>・<meta name="description">・<link rel="canonical">・OGP タグをページ固有の値にし、<div id="root"> 内にも初期HTMLとして主要見出し（<h1>）と本文の要約テキストが出力される構成へ変更してください。',
+      '3. 変更後、curl -sL で取得した素のHTML内に <h1> と主要本文テキストが含まれることを確認してください。',
+    ],
+    nextjs: [
+      '対象環境: Next.js（App Router / Pages Router）',
+      '1. 公開ページのルートコンポーネントから不要な "use client" を外し、Server Component（SSR または SSG）として初期HTMLに <h1> と本文テキストを出力してください。',
+      '2. インタラクティブなボタンやフォーム部分だけを小さな Client Component に分離してください。',
+      '3. export const metadata（または generateMetadata）でページ固有の title・description・canonical・OGP をサーバー側から出力してください。',
+    ],
+    astro: [
+      '対象環境: Astro',
+      '1. 記事本文や見出し（<h1>〜<h3>）は .astro コンポーネント側で静的HTMLとして直接レンダリングしてください。',
+      '2. React / Vue 等のUI部品には client:only ではなく、必要な部品だけ client:visible / client:idle を使い、本文テキストがJavaScript依存にならないようにしてください。',
+    ],
+    'static-cms': [
+      '対象環境: 静的HTML / CMS / ノーコード（WordPress・Shopify・STUDIO・Wix等）',
+      '1. 本文テキストが画像（バナー画像内の文字）や外部JavaScriptウィジェット読み込みだけになっていないか確認し、通常のテキスト要素（<h1>・<h2>・<p>）として配置してください。',
+      '2. ページ表示後にJSで遅延読み込みしている商品説明やFAQがあれば、最初からHTML内に出力される設定へ切り替えてください。',
+    ],
+  };
+
+  return [
+    '# AI検索・SEO向け：初期HTML本文出力（SPA対策）の修正依頼',
+    '',
+    `対象ページ: ${title}（${url}）`,
+    `現状の診断結果: JavaScriptを実行しないクローラーが取得した初期HTMLのメイン本文が ${params.mainCharCount}文字 と少なく、SPA（クライアント側描画）による読み漏れリスクがあります。`,
+    '',
+    '## 実施してほしい対応',
+    ...frameworkInstructions[params.framework],
+    '',
+    '## 完了条件（確認方法）',
+    '- ページの「ソースを表示（Ctrl+U / Cmd+Option+U）」で <h1> と主要な本文テキストが確認できること',
+    '- 既存の画面デザインやボタン操作の挙動を壊さないこと',
+    '',
+  ].join('\n');
 }
 
 function escapeHtmlAttr(value: string): string {
@@ -812,7 +872,7 @@ export const SAMPLE_REPORTS: Record<'healthy' | 'blocked-spa', InspectionReport>
       { id: 'indexability', priority: 'critical', category: 'index', label: 'インデックス許可（noindex未設定）', status: 'pass', observed: 'noindex指定なし（インデックス許可）', guidance: 'ページ単位のインデックス拒否設定は見つかりませんでした。' },
       { id: 'title', priority: 'critical', category: 'meta', label: 'titleタグの設定と長さ', status: 'warn', observed: '9文字「Shop Demo」', guidance: 'やや短めです。ページ内容が具体的に伝わる語句を含めると親切です。' },
       { id: 'h1', priority: 'critical', category: 'structure', label: 'H1見出し構造', status: 'fail', observed: 'H1なし', guidance: 'ページの主題を表す<h1>見出しがありません。検索ボットやAIの主題把握のため設置をおすすめします。' },
-      { id: 'no-js-text', priority: 'critical', category: 'structure', label: 'JavaScriptなしでの本文読み取り（AIボット耐性）', status: 'fail', observed: '初期HTML本文 32文字（テキスト比率 1.1%）', guidance: '素のHTMLに含まれる本文テキストが極端に少なく、JavaScript実行後に描画されるSPA構造の可能性があります。JSを実行しないAI検索ボットには本文がほとんど読まれない場合があります。' },
+      { id: 'no-js-text', priority: 'critical', category: 'structure', label: 'JavaScriptなしでの本文読み取り（AIボット耐性）', status: 'fail', observed: 'メイン本文 0文字（ページ全体 32文字・比率 1.1%）', guidance: '素のHTMLに含まれる本文テキストが極端に少なく、JavaScript実行後に描画されるSPA構造の可能性があります。JSを実行しないAI検索ボットには本文がほとんど読まれない場合があります。' },
       { id: 'description', priority: 'recommended', category: 'meta', label: 'meta descriptionの設定', status: 'warn', observed: '未設定', guidance: '必須ではありませんが、要約文を設定すると検索結果や引用時の文脈把握に役立ちます。' },
       { id: 'canonical', priority: 'recommended', category: 'index', label: 'canonical（正規URL）宣言', status: 'warn', observed: '未設定', guidance: 'パラメータ付きURL等での重複評価を防ぐため、<link rel="canonical">の設定が推奨されます。' },
       { id: 'lang-viewport', priority: 'recommended', category: 'structure', label: '言語宣言（lang）とモバイル対応（viewport）', status: 'warn', observed: 'lang="未設定" / viewport: あり', guidance: '<html lang="ja"> と <meta name="viewport"> を揃えるとモバイル表示と言語判定が安定します。' },

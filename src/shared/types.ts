@@ -227,6 +227,11 @@ export interface ReportDiff {
   rawTextCharDelta: number | null;
 }
 
+export interface RedirectHop {
+  url: string;
+  status: number;
+}
+
 export interface InspectionReport {
   id: string;
   isDemo?: boolean;
@@ -238,6 +243,7 @@ export interface InspectionReport {
   origin: string;
   httpStatus: number;
   redirectCount: number;
+  redirectChain?: RedirectHop[];
   responseTimeMs: number;
   contentType: string;
   wafBlocked: boolean;
@@ -278,7 +284,7 @@ export interface HistoryEntry {
   report: InspectionReport;
 }
 
-export type GeneratorTabId = 'robots' | 'meta' | 'jsonld' | 'llms';
+export type GeneratorTabId = 'robots' | 'meta' | 'jsonld' | 'llms' | 'spa';
 
 export type RobotsPresetId =
   | 'block-training-allow-search'

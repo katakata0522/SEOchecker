@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -9,16 +9,14 @@ import {
   ChevronUp,
   ClipboardList,
   Code2,
-  Copy,
-  Download,
   ExternalLink,
   FileCode2,
+  FileDown,
   GitCompareArrows,
   Info,
-  Link2,
-  Printer,
   RefreshCw,
   Share2,
+  X,
   XCircle,
 } from 'lucide-react';
 import {
@@ -34,19 +32,33 @@ import type {
   BotAccessStatus,
   BotRole,
   CheckSeverity,
+  GeneratorTabId,
   InspectionReport,
   SeoCheckItem,
 } from '../shared/types';
 import { getBotGuideHref } from '../shared/botGuides';
+import { buildPdfDocumentTitle } from '../shared/reportShare';
+import {
+  buildPriorityActions,
+  buildThresholdMetrics,
+  splitAndSortSeoChecks,
+} from '../shared/reportVisuals';
 import { safeExternalHref } from '../shared/urlSecurity';
+import {
+  CircularGaugeKpi,
+  PsiStatusShape,
+  ThresholdRangeBar,
+} from './PsiVisualWidgets';
 import { SearchSocialPreview } from './SearchSocialPreview';
-import { SeoRationaleSection } from './SeoRationaleSection';
+import { SeoRationaleInlinePanel } from './SeoRationaleSection';
+import { ShareReportModal } from './ShareReportModal';
 import { RichGlossaryText, TermTooltip } from './TermTooltip';
 
 interface InspectionReportViewProps {
   report: InspectionReport;
   previousReport?: InspectionReport | null;
-  onOpenGeneratorForReport: (report: InspectionReport) => void;
+  isSharedSnapshot?: boolean;
+  onOpenGeneratorForReport: (report: InspectionReport, preferredTab?: GeneratorTabId) => void;
   onReinspectUrl?: (url: string) => void;
   onOpenManualModeForUrl?: (url: string) => void;
   onOpenBotGuide?: (userAgent: string) => void;
@@ -88,7 +100,7 @@ function StatusLabel({ status }: { status: CheckSeverity }) {
   if (status === 'pass') {
     return (
       <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-emerald-700 whitespace-nowrap">
-        <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <PsiStatusShape status="pass" size={10} />
         OK
       </span>
     );
@@ -96,7 +108,7 @@ function StatusLabel({ status }: { status: CheckSeverity }) {
   if (status === 'warn') {
     return (
       <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-amber-700 whitespace-nowrap">
-        <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <PsiStatusShape status="warn" size={10} />
         確認推奨
       </span>
     );
@@ -104,14 +116,14 @@ function StatusLabel({ status }: { status: CheckSeverity }) {
   if (status === 'fail') {
     return (
       <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-red-700 whitespace-nowrap">
-        <XCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <PsiStatusShape status="fail" size={11} />
         要対応
       </span>
     );
   }
   return (
     <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-slate-600 whitespace-nowrap">
-      <Info className="h-4 w-4 shrink-0" aria-hidden="true" />
+      <PsiStatusShape status="info" size={10} />
       情報
     </span>
   );
@@ -121,7 +133,7 @@ function BotStatusLabel({ status }: { status: BotAccessStatus }) {
   if (status === 'blocked') {
     return (
       <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-red-700 whitespace-nowrap">
-        <XCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <PsiStatusShape status="fail" size={11} />
         拒否
       </span>
     );
@@ -129,47 +141,16 @@ function BotStatusLabel({ status }: { status: BotAccessStatus }) {
   if (status === 'allowed') {
     return (
       <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-emerald-700 whitespace-nowrap">
-        <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <PsiStatusShape status="pass" size={10} />
         許可
       </span>
     );
   }
   return (
     <span className="inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-600 whitespace-nowrap">
-      <CheckCircle2 className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+      <PsiStatusShape status="info" size={10} />
       許可（記載なし）
     </span>
-  );
-}
-
-function MetricMeter({
-  value,
-  total,
-  tone,
-}: {
-  value: number;
-  total: number;
-  tone: 'emerald' | 'amber' | 'red' | 'blue';
-}) {
-  const pct = total > 0 ? Math.min(100, Math.max(0, Math.round((value / total) * 100))) : 0;
-  const barColor =
-    tone === 'emerald'
-      ? 'bg-emerald-600'
-      : tone === 'red'
-        ? 'bg-red-600'
-        : tone === 'amber'
-          ? 'bg-amber-500'
-          : 'bg-[#1D4ED8]';
-  return (
-    <div
-      className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-100"
-      aria-hidden="true"
-    >
-      <div
-        className={`h-full rounded-full ${barColor}`}
-        style={{ width: `${pct}%` }}
-      />
-    </div>
   );
 }
 
@@ -193,7 +174,7 @@ function BotRow({
 
   return (
     <div
-      className={`grid grid-cols-1 gap-2 px-5 py-4 transition-colors sm:px-6 md:grid-cols-12 md:items-center md:gap-4 ${
+      className={`print-avoid-break grid grid-cols-1 gap-2 px-5 py-4 transition-colors sm:px-6 md:grid-cols-12 md:items-center md:gap-4 ${
         isBlockedAiSearch ? 'bg-red-50/40 hover:bg-red-50/60' : 'hover:bg-slate-50/70'
       }`}
     >
@@ -243,16 +224,35 @@ const SEO_PLAIN_HINTS: Record<string, string> = {
   'structured-data': '著者や更新日を機械へ伝える名札',
 };
 
+function SeoCheckLabel({ item }: { item: SeoCheckItem }) {
+  if (item.id === 'lang-viewport') {
+    return (
+      <>
+        <TermTooltip termId="html-lang">言語宣言</TermTooltip>（lang）とモバイル対応
+        <span className="whitespace-nowrap">
+          （<TermTooltip termId="viewport">viewport</TermTooltip>）
+        </span>
+      </>
+    );
+  }
+  return <RichGlossaryText text={item.label} />;
+}
+
 function SeoCheckRow({
   item,
+  viewMode,
   showPriorityMeta,
-  onJumpToRationale,
+  isRationaleOpen,
+  onToggleRationale,
 }: {
   item: SeoCheckItem;
+  viewMode: 'simple' | 'detailed';
   showPriorityMeta: boolean;
-  onJumpToRationale: (id: string) => void;
+  isRationaleOpen: boolean;
+  onToggleRationale: (id: string) => void;
 }) {
   const plainHint = SEO_PLAIN_HINTS[item.id];
+  const panelId = `seo-rationale-panel-${item.id}`;
   const accentClasses =
     item.status === 'fail'
       ? 'bg-red-50/35 hover:bg-red-50/50'
@@ -260,48 +260,121 @@ function SeoCheckRow({
         ? 'bg-amber-50/25 hover:bg-amber-50/40'
         : 'hover:bg-slate-50/50';
 
-  return (
-    <div
-      className={`grid grid-cols-1 gap-2.5 px-6 py-4.5 transition-colors md:grid-cols-12 md:items-start md:gap-5 ${accentClasses}`}
-    >
-      <div className="md:col-span-4">
-        <div className="flex items-start gap-3">
-          <div className="mt-0.5 w-[82px] shrink-0">
-            <StatusLabel status={item.status} />
-          </div>
-          <div className="min-w-0">
-            <div className="text-[14px] font-semibold leading-snug text-slate-900">
-              <RichGlossaryText text={item.label} />
-            </div>
-            {plainHint && (
-              <div className="mt-0.5 text-xs text-slate-500">{plainHint}</div>
-            )}
-            {showPriorityMeta && (
-              <div className="mt-0.5 text-[11.5px] font-medium text-slate-500">
-                {item.priority === 'critical' ? '必須の基本項目' : '推奨・加点項目'}
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-      <div className="md:col-span-4 text-[13.5px] leading-[1.7] text-slate-800 break-words">
-        <span className="text-xs font-medium text-slate-400 md:hidden">実測値：</span>
-        {item.observed}
-      </div>
-      <div className="md:col-span-4 space-y-1.5 text-[13.5px] leading-[1.7] text-slate-600">
-        <div>
-          <RichGlossaryText text={item.guidance} />
-        </div>
-        <button
-          type="button"
-          onClick={() => onJumpToRationale(item.id)}
-          aria-label={`${item.label}の診断の根拠を見る`}
-          className="print-hidden inline-flex items-center gap-1 text-xs font-semibold text-[#1D4ED8] hover:underline"
+  if (viewMode === 'simple') {
+    return (
+      <div className="print-avoid-break">
+        <div
+          className={`flex flex-col gap-2 px-5 py-3.5 transition-colors sm:px-6 md:flex-row md:items-center md:justify-between md:gap-4 ${accentClasses}`}
         >
-          <BookOpen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          診断の根拠を見る
-        </button>
+          <div className="flex min-w-0 flex-1 items-start gap-3 md:items-center">
+            <div className="mt-0.5 w-[80px] shrink-0 md:mt-0">
+              <StatusLabel status={item.status} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                <span className="text-[14px] font-semibold leading-snug text-slate-900">
+                  <SeoCheckLabel item={item} />
+                </span>
+                {showPriorityMeta && (
+                  <span className="text-[11px] font-medium text-slate-500">
+                    {item.priority === 'critical' ? '必須' : '推奨'}
+                  </span>
+                )}
+              </div>
+              <div className="mt-0.5 text-[12.5px] leading-snug text-slate-600 break-words">
+                <RichGlossaryText text={item.observed} />
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onToggleRationale(item.id)}
+            aria-expanded={isRationaleOpen}
+            aria-controls={panelId}
+            aria-label={`${item.label}の詳細と診断の根拠を${isRationaleOpen ? '閉じる' : '開く'}`}
+            className="print-hidden self-start md:self-center inline-flex min-h-[34px] items-center gap-1 rounded-md border border-slate-200/90 bg-white px-2.5 py-1 text-xs font-semibold text-[#1D4ED8] hover:bg-slate-50 whitespace-nowrap shrink-0"
+          >
+            {isRationaleOpen ? '詳細を閉じる' : '見直しヒント・根拠'}
+            {isRationaleOpen ? (
+              <ChevronUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            )}
+          </button>
+        </div>
+
+        {isRationaleOpen && (
+          <div>
+            <div className="border-t border-slate-200/70 bg-white px-5 py-3 text-[13px] leading-[1.7] text-slate-700 sm:px-6">
+              {plainHint && (
+                <div className="text-xs text-slate-500">チェック内容：{plainHint}</div>
+              )}
+              <div className="mt-1">
+                <span className="font-semibold text-slate-900">見直しのヒント：</span>
+                <RichGlossaryText text={item.guidance} />
+              </div>
+            </div>
+            <SeoRationaleInlinePanel check={item} panelId={panelId} />
+          </div>
+        )}
       </div>
+    );
+  }
+
+  return (
+    <div className="print-avoid-break">
+      <div
+        className={`grid grid-cols-1 gap-2.5 px-5 py-4.5 transition-colors sm:px-6 md:grid-cols-12 md:items-start md:gap-5 ${accentClasses}`}
+      >
+        <div className="md:col-span-4">
+          <div className="flex items-start gap-3">
+            <div className="mt-0.5 w-[82px] shrink-0">
+              <StatusLabel status={item.status} />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[14px] font-semibold leading-snug text-slate-900">
+                <SeoCheckLabel item={item} />
+              </div>
+              {plainHint && (
+                <div className="mt-0.5 text-xs text-slate-500">{plainHint}</div>
+              )}
+              {showPriorityMeta && (
+                <div className="mt-0.5 text-[11.5px] font-medium text-slate-500">
+                  {item.priority === 'critical' ? '必須の基本項目' : '推奨・加点項目'}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+        <div className="md:col-span-4 text-[13.5px] leading-[1.7] text-slate-800 break-words">
+          <span className="text-xs font-medium text-slate-400 md:hidden">実測値：</span>
+          <RichGlossaryText text={item.observed} />
+        </div>
+        <div className="md:col-span-4 space-y-1.5 text-[13.5px] leading-[1.7] text-slate-600">
+          <div>
+            <RichGlossaryText text={item.guidance} />
+          </div>
+          <button
+            type="button"
+            onClick={() => onToggleRationale(item.id)}
+            aria-expanded={isRationaleOpen}
+            aria-controls={panelId}
+            aria-label={`${item.label}の診断の根拠を${isRationaleOpen ? '閉じる' : '見る'}`}
+            className="print-hidden inline-flex items-center gap-1 text-xs font-semibold text-[#1D4ED8] hover:underline"
+          >
+            <BookOpen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            {isRationaleOpen ? '診断の根拠を閉じる' : '診断の根拠を見る'}
+            {isRationaleOpen ? (
+              <ChevronUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            )}
+          </button>
+        </div>
+      </div>
+
+      {isRationaleOpen && <SeoRationaleInlinePanel check={item} panelId={panelId} />}
     </div>
   );
 }
@@ -309,72 +382,177 @@ function SeoCheckRow({
 export function InspectionReportView({
   report,
   previousReport = null,
+  isSharedSnapshot = false,
   onOpenGeneratorForReport,
   onReinspectUrl,
   onOpenManualModeForUrl,
   onOpenBotGuide,
 }: InspectionReportViewProps) {
   const [seoFilter, setSeoFilter] = useState<'all' | 'critical' | 'issues'>('all');
+  const [seoViewMode, setSeoViewMode] = useState<'simple' | 'detailed'>('simple');
+  const [showPassedChecks, setShowPassedChecks] = useState(false);
   const [botRoleFilter, setBotRoleFilter] = useState<'all' | BotRole>('all');
   const [showRawRobots, setShowRawRobots] = useState(false);
   const [showHeadings, setShowHeadings] = useState(false);
-  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [showRedirectChain, setShowRedirectChain] = useState(false);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [isPrintMode, setIsPrintMode] = useState(false);
+  const [printTipVisible, setPrintTipVisible] = useState(false);
   const [copiedLabel, setCopiedLabel] = useState<string | null>(null);
-  const [focusedRationaleId, setFocusedRationaleId] = useState<string | null>(null);
-  const [focusRationaleTick, setFocusRationaleTick] = useState(0);
+  const [expandedRationaleIds, setExpandedRationaleIds] = useState<string[]>([]);
 
-  const handleJumpToRationale = (checkId: string) => {
-    setFocusedRationaleId(checkId);
-    setFocusRationaleTick((n) => n + 1);
-  };
-
-  const exportMenuRef = useRef<HTMLDivElement | null>(null);
+  const originalTitleRef = useRef<string | null>(null);
+  const printRestoreTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (!exportMenuOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
-        setExportMenuOpen(false);
+    setShowPassedChecks(false);
+    setExpandedRationaleIds([]);
+    setPrintTipVisible(false);
+  }, [report.finalUrl, report.inspectedAt]);
+
+  const restoreAfterPrint = useCallback(() => {
+    if (printRestoreTimerRef.current !== null) {
+      window.clearTimeout(printRestoreTimerRef.current);
+      printRestoreTimerRef.current = null;
+    }
+    setIsPrintMode(false);
+    if (originalTitleRef.current !== null) {
+      document.title = originalTitleRef.current;
+      originalTitleRef.current = null;
+    }
+  }, []);
+
+  // Automatically expand full report & apply clean PDF filename on Ctrl+P / Cmd+P and print preview
+  useEffect(() => {
+    const enterPrintMode = () => {
+      if (printRestoreTimerRef.current !== null) {
+        window.clearTimeout(printRestoreTimerRef.current);
+        printRestoreTimerRef.current = null;
+      }
+      if (originalTitleRef.current === null) {
+        originalTitleRef.current = document.title;
+      }
+      document.title = buildPdfDocumentTitle(report);
+      setIsPrintMode(true);
+    };
+    const onAfterPrint = () => {
+      restoreAfterPrint();
+    };
+    window.addEventListener('beforeprint', enterPrintMode);
+    window.addEventListener('afterprint', onAfterPrint);
+
+    const mediaQuery =
+      typeof window.matchMedia === 'function' ? window.matchMedia('print') : null;
+    const onMediaChange = (e: MediaQueryListEvent) => {
+      if (e.matches) {
+        enterPrintMode();
+      } else {
+        restoreAfterPrint();
       }
     };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setExportMenuOpen(false);
-    };
-    window.addEventListener('mousedown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown);
+    if (mediaQuery && typeof mediaQuery.addEventListener === 'function') {
+      mediaQuery.addEventListener('change', onMediaChange);
+    }
+
     return () => {
-      window.removeEventListener('mousedown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('beforeprint', enterPrintMode);
+      window.removeEventListener('afterprint', onAfterPrint);
+      if (mediaQuery && typeof mediaQuery.removeEventListener === 'function') {
+        mediaQuery.removeEventListener('change', onMediaChange);
+      }
+      restoreAfterPrint();
     };
-  }, [exportMenuOpen]);
+  }, [report, restoreAfterPrint]);
+
+  const handleDownloadPdf = useCallback(() => {
+    if (printRestoreTimerRef.current !== null) {
+      window.clearTimeout(printRestoreTimerRef.current);
+      printRestoreTimerRef.current = null;
+    }
+    if (originalTitleRef.current === null) {
+      originalTitleRef.current = document.title;
+    }
+    document.title = buildPdfDocumentTitle(report);
+    setIsPrintMode(true);
+    setPrintTipVisible(true);
+
+    // Wait two frames so React commits detailed view, expanded passed checks, and print header
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        try {
+          window.print();
+        } finally {
+          // Fallback cleanup for browsers where afterprint does not fire (skipped if print media stays active)
+          printRestoreTimerRef.current = window.setTimeout(() => {
+            const stillPrinting =
+              typeof window.matchMedia === 'function' && window.matchMedia('print').matches;
+            if (!stillPrinting) {
+              restoreAfterPrint();
+            }
+          }, 450);
+        }
+      });
+    });
+  }, [report, restoreAfterPrint]);
+
+  const toggleRationale = (checkId: string) => {
+    setExpandedRationaleIds((prev) =>
+      prev.includes(checkId) ? prev.filter((id) => id !== checkId) : [...prev, checkId]
+    );
+  };
 
   const safeHref = safeExternalHref(report.finalUrl);
   const htmlUnavailable = Boolean(report.htmlUnavailable || report.wafBlocked);
   const plainSummary = buildPlainSummary(report);
+  const priorityActions = useMemo(() => buildPriorityActions(report), [report]);
+  const thresholdMetrics = useMemo(() => buildThresholdMetrics(report), [report]);
+  const mainTextThreshold = thresholdMetrics.find((m) => m.id === 'main-text');
 
   const reportDiff = useMemo(
     () => (previousReport ? compareReports(previousReport, report) : null),
     [previousReport, report]
   );
 
+  const effectiveSeoFilter = isPrintMode ? 'all' : seoFilter;
+  const effectiveSeoViewMode = isPrintMode ? 'detailed' : seoViewMode;
+  const effectiveShowPassedChecks = isPrintMode || showPassedChecks;
+  const effectiveBotRoleFilter = isPrintMode ? 'all' : botRoleFilter;
+
   const criticalChecks = report.seoChecks.filter((c) => c.priority === 'critical');
-  const recommendedChecks = report.seoChecks.filter((c) => c.priority === 'recommended');
 
   const filteredChecks =
-    seoFilter === 'all'
+    effectiveSeoFilter === 'all'
       ? report.seoChecks
-      : seoFilter === 'critical'
+      : effectiveSeoFilter === 'critical'
         ? criticalChecks
         : report.seoChecks.filter((c) => c.status === 'fail' || c.status === 'warn');
 
+  const { issues: activeSeoIssues, passed: passedSeoChecks } = useMemo(
+    () => splitAndSortSeoChecks(filteredChecks),
+    [filteredChecks]
+  );
+
+  const allVisibleRationalesOpen =
+    filteredChecks.length > 0 &&
+    filteredChecks.every((item) => expandedRationaleIds.includes(item.id));
+
+  const handleToggleAllVisibleRationales = () => {
+    const visibleIds = filteredChecks.map((item) => item.id);
+    if (allVisibleRationalesOpen) {
+      setExpandedRationaleIds((prev) => prev.filter((id) => !visibleIds.includes(id)));
+    } else {
+      if (passedSeoChecks.length > 0) setShowPassedChecks(true);
+      setExpandedRationaleIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
+    }
+  };
+
   const filteredBots =
-    botRoleFilter === 'all'
+    effectiveBotRoleFilter === 'all'
       ? report.robots.bots
-      : report.robots.bots.filter((b) => b.role === botRoleFilter);
+      : report.robots.bots.filter((b) => b.role === effectiveBotRoleFilter);
 
   const flashCopied = (label: string) => {
     setCopiedLabel(label);
-    setExportMenuOpen(false);
     window.setTimeout(() => {
       setCopiedLabel((curr) => (curr === label ? null : curr));
     }, 2400);
@@ -390,13 +568,6 @@ export function InspectionReportView({
     if (await copyTextToClipboard(memo)) flashCopied('依頼メモをコピー済');
   };
 
-  const handleCopyShareLink = async () => {
-    const shareUrl = `${window.location.origin}${window.location.pathname}?url=${encodeURIComponent(
-      report.finalUrl
-    )}`;
-    if (await copyTextToClipboard(shareUrl)) flashCopied('診断リンクをコピー済');
-  };
-
   const handleDownloadMarkdown = () => {
     const md = generateInspectionMarkdown(report);
     const hostSlug = report.origin.replace(/^https?:\/\//, '').replace(/[^a-z0-9.-]/gi, '_');
@@ -405,7 +576,6 @@ export function InspectionReportView({
       md,
       'text/markdown;charset=utf-8'
     );
-    setExportMenuOpen(false);
   };
 
   const summaryToneClasses =
@@ -504,10 +674,89 @@ export function InspectionReportView({
 
   return (
     <div className="space-y-8">
-      {/* Executive Summary Card: Calm Header (2 Actions) + Clear Verdict + Airy 4-KPI Strip */}
+      {/* Formal Print / PDF Cover Header (Visible only in @media print) */}
+      <div className="print-only print-avoid-break rounded-lg border border-slate-300 bg-slate-50 px-5 py-4">
+        <div className="flex items-start justify-between gap-4 border-b border-slate-300 pb-3">
+          <div>
+            <div className="text-[11px] font-bold tracking-wider text-[#1D4ED8]">
+              CrawlLens — SEO・AI検索クローラー技術診断レポート
+            </div>
+            <div className="mt-1 text-base font-bold leading-snug text-slate-900">
+              {report.meta.title || report.finalUrl}
+            </div>
+          </div>
+          <div className="shrink-0 text-right font-mono text-[11px] text-slate-600 tabular-nums">
+            <div>診断日時: {new Date(report.inspectedAt).toLocaleString('ja-JP')}</div>
+            <div>
+              {report.isManual
+                ? 'オフラインHTML貼り付け解析'
+                : report.isDemo
+                  ? report.demoLabel ?? 'サンプル診断データ'
+                  : `HTTP ${report.httpStatus} · 応答 ${report.responseTimeMs}ms`}
+            </div>
+          </div>
+        </div>
+        <div className="mt-2.5 flex flex-wrap items-baseline justify-between gap-2 text-[11px] text-slate-600">
+          <div className="font-mono break-all">
+            <span className="font-sans font-semibold text-slate-700">診断対象URL：</span>
+            {report.finalUrl}
+          </div>
+        </div>
+      </div>
+
+      {/* Shared Snapshot Notice Banner (shown when opened via #share=... link) */}
+      {isSharedSnapshot && (
+        <div className="print-hidden flex flex-col gap-3 rounded-xl border border-blue-200 bg-blue-50/80 px-5 py-3.5 text-[13px] text-blue-950 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-2.5">
+            <Share2 className="mt-0.5 h-4 w-4 shrink-0 text-[#1D4ED8]" aria-hidden="true" />
+            <div className="leading-relaxed">
+              <strong className="font-semibold">共有された診断結果スナップショットを表示しています</strong>
+              <span className="ml-1.5 text-xs text-blue-800/90">
+                （診断日時：{new Date(report.inspectedAt).toLocaleString('ja-JP')}）
+              </span>
+            </div>
+          </div>
+          {!report.isDemo && !report.isManual && onReinspectUrl && (
+            <button
+              type="button"
+              onClick={() => onReinspectUrl(report.finalUrl)}
+              className="inline-flex min-h-[34px] items-center gap-1.5 self-start rounded-lg border border-blue-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#1D4ED8] hover:bg-blue-50 whitespace-nowrap shrink-0 sm:self-auto"
+            >
+              <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              最新状態で再診断する
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Gentle PDF Save Tip Banner (shown briefly after clicking PDF保存) */}
+      {printTipVisible && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="print-hidden flex items-start justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs leading-relaxed text-slate-700 shadow-xs"
+        >
+          <div className="flex items-start gap-2">
+            <FileDown className="mt-0.5 h-4 w-4 shrink-0 text-[#1D4ED8]" aria-hidden="true" />
+            <span>
+              印刷ダイアログが開いたら、送信先を<strong className="font-semibold text-slate-900">「PDFに保存」</strong>に選び、詳細設定の<strong className="font-semibold text-slate-900">「背景のグラフィック」</strong>をオンにすると色付きのまま綺麗に保存できます。
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPrintTipVisible(false)}
+            aria-label="PDF保存のヒントを閉じる"
+            className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 shrink-0"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
+      {/* Executive Summary Card: Calm Header (PDF + Share + Fix Code) + Clear Verdict + Airy 4-KPI Strip */}
       <section className="rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
         <div className="p-6 sm:p-7">
-          <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+          <div className="print-hidden flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
             <div className="min-w-0 space-y-2">
               <div className="flex flex-col gap-1 text-xs text-slate-500">
                 <span
@@ -528,13 +777,28 @@ export function InspectionReportView({
                 <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-xs tabular-nums text-slate-500">
                   {!report.isManual && (
                     <>
-                      <span>HTTP {report.httpStatus}</span>
+                      <span>
+                        <TermTooltip termId="http-status">HTTP {report.httpStatus}</TermTooltip>
+                      </span>
                       <span aria-hidden="true">·</span>
                       <span>応答 {report.responseTimeMs}ms</span>
                       {report.redirectCount > 0 && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span>リダイレクト {report.redirectCount}回</span>
+                          {report.redirectChain && report.redirectChain.length > 1 ? (
+                            <button
+                              type="button"
+                              onClick={() => setShowRedirectChain((v) => !v)}
+                              aria-expanded={showRedirectChain}
+                              className="inline-flex items-center gap-0.5 font-sans font-medium text-[#1D4ED8] hover:underline"
+                            >
+                              リダイレクト {report.redirectCount}回（経路を{showRedirectChain ? '閉じる' : '見る'}）
+                            </button>
+                          ) : (
+                            <span>
+                              <TermTooltip termId="redirect">リダイレクト</TermTooltip> {report.redirectCount}回
+                            </span>
+                          )}
                         </>
                       )}
                       <span aria-hidden="true">·</span>
@@ -542,14 +806,28 @@ export function InspectionReportView({
                   )}
                   <span>{new Date(report.inspectedAt).toLocaleString('ja-JP')}</span>
                 </div>
+                {showRedirectChain && report.redirectChain && report.redirectChain.length > 1 && (
+                  <ol className="mt-2 space-y-1 rounded-lg border border-slate-200 bg-slate-50/90 px-3.5 py-2.5 font-mono text-[11.5px] text-slate-700">
+                    {report.redirectChain.map((hop, idx) => (
+                      <li key={`${hop.url}-${idx}`} className="flex items-baseline gap-2 break-all">
+                        <span className="shrink-0 font-semibold text-slate-500">
+                          {idx + 1}. [{hop.status}]
+                        </span>
+                        <span>{hop.url}</span>
+                      </li>
+                    ))}
+                  </ol>
+                )}
               </div>
 
-              <h1 className="line-clamp-2 text-xl font-bold leading-snug text-slate-900 sm:text-[22px]">
+              <h1 className="line-clamp-2 print:line-clamp-none text-xl font-bold leading-snug text-slate-900 sm:text-[22px]">
                 {report.meta.title || report.finalUrl}
               </h1>
 
               <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[13px] text-slate-500">
-                <span className="truncate font-mono max-w-full">{report.finalUrl}</span>
+                <span className="truncate print:whitespace-normal print:break-all font-mono max-w-full">
+                  {report.finalUrl}
+                </span>
                 {!report.isDemo && !report.isManual && (
                   <div className="print-hidden inline-flex items-center gap-3.5 shrink-0">
                     {safeHref && (
@@ -578,144 +856,53 @@ export function InspectionReportView({
               </div>
             </div>
 
-            {/* Decluttered 2-Button Action Area: 1 Primary + 1 Share/Export Menu */}
-            <div className="print-hidden flex flex-wrap items-center gap-2.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => onOpenGeneratorForReport(report)}
-                className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-[13px] font-semibold text-white hover:bg-slate-800 whitespace-nowrap shrink-0"
-              >
-                <Code2 className="h-4 w-4" aria-hidden="true" />
-                このサイト用に修正コード生成
-              </button>
-
-              <div ref={exportMenuRef} className="relative">
+            {/* Clean 3-Button Action Area: PDF Save + Share Modal + Fix Code CTA */}
+            <div className="print-hidden flex flex-col items-start gap-2 lg:items-end shrink-0">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setExportMenuOpen((v) => !v)}
-                  aria-expanded={exportMenuOpen}
-                  aria-haspopup="menu"
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-[13px] font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+                  onClick={handleDownloadPdf}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-[13px] font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0 sm:px-3.5"
                 >
-                  {copiedLabel ? (
-                    <>
-                      <Check className="h-4 w-4 text-emerald-600" aria-hidden="true" />
-                      <span className="text-emerald-700">{copiedLabel}</span>
-                    </>
-                  ) : (
-                    <>
-                      <Share2 className="h-4 w-4 text-slate-500" aria-hidden="true" />
-                      共有・出力
-                      <ChevronDown className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
-                    </>
-                  )}
+                  <FileDown className="h-4 w-4 text-[#1D4ED8] shrink-0" aria-hidden="true" />
+                  PDF保存
                 </button>
 
-                {exportMenuOpen && (
-                  <div
-                    role="menu"
-                    className="absolute left-0 z-20 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg sm:left-auto sm:right-0"
-                  >
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={handleCopyHandoffMemo}
-                      className="flex w-full items-start gap-2.5 rounded-lg px-3 py-2.5 text-left hover:bg-slate-50"
-                    >
-                      <ClipboardList className="mt-0.5 h-4 w-4 shrink-0 text-[#1D4ED8]" aria-hidden="true" />
-                      <div>
-                        <div className="text-[13px] font-semibold text-slate-900">
-                          依頼メモをコピー
-                        </div>
-                        <div className="text-xs text-slate-500">
-                          制作会社や社内チャットへ貼れる要約文
-                        </div>
-                      </div>
-                    </button>
+                <button
+                  type="button"
+                  onClick={() => setShareModalOpen(true)}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-[13px] font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0 sm:px-3.5"
+                >
+                  <Share2 className="h-4 w-4 text-slate-500 shrink-0" aria-hidden="true" />
+                  共有
+                </button>
 
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={handleCopyMarkdown}
-                      className="flex w-full items-start gap-2.5 rounded-lg px-3 py-2.5 text-left hover:bg-slate-50"
-                    >
-                      <Copy className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
-                      <div>
-                        <div className="text-[13px] font-semibold text-slate-900">
-                          詳細レポートをコピー（Markdown）
-                        </div>
-                        <div className="text-xs text-slate-500">
-                          全13ボット・全チェック項目の一覧表
-                        </div>
-                      </div>
-                    </button>
-
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={handleDownloadMarkdown}
-                      className="flex w-full items-start gap-2.5 rounded-lg px-3 py-2.5 text-left hover:bg-slate-50"
-                    >
-                      <Download className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
-                      <div>
-                        <div className="text-[13px] font-semibold text-slate-900">
-                          Markdownファイル（.md）を保存
-                        </div>
-                        <div className="text-xs text-slate-500">
-                          資料や記録用としてパソコンにダウンロード
-                        </div>
-                      </div>
-                    </button>
-
-                    {!report.isDemo && !report.isManual && (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={handleCopyShareLink}
-                        className="flex w-full items-start gap-2.5 rounded-lg px-3 py-2.5 text-left hover:bg-slate-50"
-                      >
-                        <Link2 className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
-                        <div>
-                          <div className="text-[13px] font-semibold text-slate-900">
-                            このURLの診断リンクをコピー
-                          </div>
-                          <div className="text-xs text-slate-500">
-                            開くだけで同じURLを自動診断できるリンク
-                          </div>
-                        </div>
-                      </button>
-                    )}
-
-                    <div className="my-1 border-t border-slate-100" />
-
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setExportMenuOpen(false);
-                        window.setTimeout(() => window.print(), 80);
-                      }}
-                      className="flex w-full items-start gap-2.5 rounded-lg px-3 py-2.5 text-left hover:bg-slate-50"
-                    >
-                      <Printer className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
-                      <div>
-                        <div className="text-[13px] font-semibold text-slate-900">
-                          印刷 / PDFとして保存
-                        </div>
-                        <div className="text-xs text-slate-500">
-                          レポート本体だけを提出・共有用に整形出力
-                        </div>
-                      </div>
-                    </button>
-                  </div>
-                )}
+                <button
+                  type="button"
+                  onClick={() => onOpenGeneratorForReport(report)}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-[13px] font-semibold text-white hover:bg-slate-800 whitespace-nowrap shrink-0 sm:px-4"
+                >
+                  <Code2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  修正コード生成
+                </button>
               </div>
+
+              {copiedLabel && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700"
+                >
+                  <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  {copiedLabel}
+                </div>
+              )}
             </div>
           </div>
 
           {/* Spacious, Warm 1-Line Conclusion Banner */}
           <div
-            className={`mt-6 flex items-start gap-3 rounded-xl border px-5 py-4 ${summaryToneClasses}`}
+            className={`print-avoid-break mt-6 print:mt-0 flex items-start gap-3 rounded-xl border px-5 py-4 ${summaryToneClasses}`}
           >
             {plainSummary.tone === 'ok' ? (
               <CheckCircle2 className={`mt-0.5 h-5 w-5 shrink-0 ${summaryIconColor}`} aria-hidden="true" />
@@ -737,13 +924,13 @@ export function InspectionReportView({
                     {cmsEditableIssues.length > 0 && (
                       <span>
                         <strong className="font-semibold">管理画面で直しやすい項目：</strong>
-                        {cmsEditableIssues.join('・')}
+                        <RichGlossaryText text={cmsEditableIssues.join('・')} />
                       </span>
                     )}
                     {infraIssues.length > 0 && (
                       <span>
                         <strong className="font-semibold">制作会社・サーバー側向け：</strong>
-                        {infraIssues.join('・')}
+                        <RichGlossaryText text={infraIssues.join('・')} />
                         <span className="ml-1 opacity-75">（Shopify・Wix・STUDIO等は編集不可なら無視OK）</span>
                       </span>
                     )}
@@ -833,199 +1020,264 @@ export function InspectionReportView({
             </div>
           )}
 
-          {/* Airy 4-Column KPI Strip */}
-          <dl className="mt-6 grid grid-cols-2 gap-x-4 gap-y-6 border-t border-slate-200/80 pt-6 lg:grid-cols-4 lg:gap-x-0 lg:divide-x lg:divide-slate-100">
-            <div className="min-w-0 lg:pr-5">
-              <dt className="text-[12.5px] font-medium text-slate-600 sm:text-[13px]">
-                必須の基本チェック
-              </dt>
-              {htmlUnavailable ? (
-                <>
-                  <dd className="mt-2 font-mono text-xl font-bold text-slate-500">未計測</dd>
-                  <p className="mt-1.5 text-xs text-slate-500">HTML取得制限のためスキップ</p>
-                </>
-              ) : (
-                <>
-                  <dd className="mt-1.5 flex items-baseline gap-1.5 font-mono text-[26px] font-bold leading-none tabular-nums text-slate-900">
-                    <span
-                      className={
-                        criticalFailCount > 0
-                          ? 'text-red-700'
-                          : criticalWarnCount > 0
-                            ? 'text-amber-700'
-                            : 'text-emerald-700'
-                      }
-                    >
-                      {report.seoSummary.criticalPass}
-                    </span>
-                    <span className="text-sm font-normal text-slate-400">
-                      / {report.seoSummary.criticalTotal}
-                    </span>
-                  </dd>
-                  <MetricMeter
-                    value={report.seoSummary.criticalPass}
-                    total={report.seoSummary.criticalTotal}
-                    tone={
-                      criticalFailCount > 0 ? 'red' : criticalWarnCount > 0 ? 'amber' : 'emerald'
-                    }
-                  />
-                  <p className="mt-2 text-xs text-slate-500">{criticalBreakdownLabel}</p>
-                </>
-              )}
-            </div>
-
-            <div className="min-w-0 lg:px-6">
-              <dt className="text-[12.5px] font-medium text-slate-600 sm:text-[13px]">
-                AI検索・引用ボット許可
-              </dt>
-              <dd className="mt-1.5 flex items-baseline gap-1.5 font-mono text-[26px] font-bold leading-none tabular-nums text-slate-900">
-                <span
-                  className={
-                    report.robots.summary.hasAccidentalAiSearchBlock
-                      ? 'text-red-700'
-                      : 'text-emerald-700'
-                  }
-                >
-                  {report.robots.summary.aiSearchAllowed}
-                </span>
-                <span className="text-sm font-normal text-slate-400">
-                  / {report.robots.summary.aiSearchTotal}
-                </span>
-              </dd>
-              <MetricMeter
-                value={report.robots.summary.aiSearchAllowed}
-                total={report.robots.summary.aiSearchTotal}
-                tone={report.robots.summary.hasAccidentalAiSearchBlock ? 'red' : 'emerald'}
+          {/* PageSpeed Insights-Style Clickable 4-Ring Gauge KPI Strip (Always Above the Fold) */}
+          <div className="print-avoid-break mt-6 border-t border-slate-200/80 pt-5">
+            <div className="print-grid-4 grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
+              <CircularGaugeKpi
+                label="必須の基本チェック"
+                primaryText={
+                  htmlUnavailable
+                    ? '未計測'
+                    : `${report.seoSummary.criticalPass}/${report.seoSummary.criticalTotal}`
+                }
+                subLabel={htmlUnavailable ? 'HTML取得制限' : criticalBreakdownLabel}
+                ratio={
+                  report.seoSummary.criticalTotal > 0
+                    ? report.seoSummary.criticalPass / report.seoSummary.criticalTotal
+                    : 0
+                }
+                tone={
+                  htmlUnavailable
+                    ? 'slate'
+                    : criticalFailCount > 0
+                      ? 'red'
+                      : criticalWarnCount > 0
+                        ? 'amber'
+                        : 'emerald'
+                }
+                targetAnchor="#section-seo"
+                unavailable={htmlUnavailable}
               />
-              <p className="mt-2 text-xs text-slate-500">
-                学習ボット拒否 {report.robots.summary.aiTrainingBlocked}/{report.robots.summary.aiTrainingTotal}種
-              </p>
+
+              <CircularGaugeKpi
+                label="AI検索・引用ボット"
+                primaryText={`${report.robots.summary.aiSearchAllowed}/${report.robots.summary.aiSearchTotal}`}
+                subLabel={`学習ボット拒否 ${report.robots.summary.aiTrainingBlocked}/${report.robots.summary.aiTrainingTotal}種`}
+                ratio={
+                  report.robots.summary.aiSearchTotal > 0
+                    ? report.robots.summary.aiSearchAllowed / report.robots.summary.aiSearchTotal
+                    : 0
+                }
+                tone={report.robots.summary.hasAccidentalAiSearchBlock ? 'red' : 'emerald'}
+                targetAnchor="#section-robots"
+              />
+
+              <CircularGaugeKpi
+                label="推奨・加点チェック"
+                primaryText={
+                  htmlUnavailable
+                    ? '未計測'
+                    : `${report.seoSummary.recommendedPass}/${report.seoSummary.recommendedTotal}`
+                }
+                subLabel={
+                  htmlUnavailable
+                    ? 'HTML取得制限'
+                    : `構造化データ ${report.jsonLd.validCount}件`
+                }
+                ratio={
+                  report.seoSummary.recommendedTotal > 0
+                    ? report.seoSummary.recommendedPass / report.seoSummary.recommendedTotal
+                    : 0
+                }
+                tone={
+                  htmlUnavailable
+                    ? 'slate'
+                    : report.seoSummary.recommendedHints === 0
+                      ? 'emerald'
+                      : report.seoSummary.recommendedPass === 0
+                        ? 'amber'
+                        : 'blue'
+                }
+                targetAnchor="#section-seo"
+                unavailable={htmlUnavailable}
+              />
+
+              <CircularGaugeKpi
+                label="初期HTMLメイン本文"
+                primaryText={htmlUnavailable ? '未計測' : mainChars.toLocaleString('ja-JP')}
+                secondaryUnit={htmlUnavailable ? undefined : '文字'}
+                subLabel={
+                  htmlUnavailable
+                    ? 'HTML取得制限'
+                    : `全体 ${report.rawText.visibleCharCount.toLocaleString('ja-JP')}文字 · 比率 ${report.rawText.textToHtmlRatio}%`
+                }
+                ratio={
+                  report.rawText.suspectedClientOnlySpa
+                    ? 0.08
+                    : Math.min(1, mainChars / 150)
+                }
+                tone={
+                  htmlUnavailable
+                    ? 'slate'
+                    : report.rawText.suspectedClientOnlySpa
+                      ? 'red'
+                      : mainChars >= 120
+                        ? 'emerald'
+                        : 'amber'
+                }
+                targetAnchor="#section-raw-text"
+                unavailable={htmlUnavailable}
+              />
             </div>
 
-            <div className="min-w-0 lg:px-6">
-              <dt className="text-[12.5px] font-medium text-slate-600 sm:text-[13px]">
-                推奨・加点チェック
-              </dt>
-              {htmlUnavailable ? (
-                <>
-                  <dd className="mt-2 font-mono text-xl font-bold text-slate-500">未計測</dd>
-                  <p className="mt-1.5 text-xs text-slate-500">HTML取得制限のためスキップ</p>
-                </>
-              ) : (
-                <>
-                  <dd className="mt-1.5 flex items-baseline gap-1.5 font-mono text-[26px] font-bold leading-none tabular-nums text-slate-900">
-                    <span>{report.seoSummary.recommendedPass}</span>
-                    <span className="text-sm font-normal text-slate-400">
-                      / {report.seoSummary.recommendedTotal}
-                    </span>
-                  </dd>
-                  <MetricMeter
-                    value={report.seoSummary.recommendedPass}
-                    total={report.seoSummary.recommendedTotal}
-                    tone={report.seoSummary.recommendedHints === 0 ? 'emerald' : 'blue'}
-                  />
-                  <p className="mt-2 truncate text-xs text-slate-500">
-                    構造化データ {report.jsonLd.validCount}件
-                  </p>
-                </>
-              )}
+            {/* Quiet PSI-style Dual Shape + Color Legend */}
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-[11.5px] text-slate-500">
+              <span className="inline-flex items-center gap-1.5">
+                <PsiStatusShape status="fail" size={9} />
+                要対応（赤）
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <PsiStatusShape status="warn" size={9} />
+                確認推奨（黄）
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <PsiStatusShape status="pass" size={9} />
+                OK（緑）
+              </span>
+              <span className="print-hidden hidden sm:inline text-slate-400">
+                — 各リングを押すと該当セクションへ移動します
+              </span>
             </div>
+          </div>
 
-            <div className="min-w-0 lg:pl-6">
-              <dt className="text-[12.5px] font-medium text-slate-600 sm:text-[13px]">
-                初期HTMLのメイン本文
-              </dt>
-              {htmlUnavailable ? (
-                <>
-                  <dd className="mt-2 font-mono text-xl font-bold text-slate-500">未計測</dd>
-                  <p className="mt-1.5 text-xs text-slate-500">HTML取得制限のためスキップ</p>
-                </>
-              ) : (
-                <>
-                  <dd className="mt-1.5 flex items-baseline gap-1.5 font-mono text-[26px] font-bold leading-none tabular-nums text-slate-900">
-                    <span
-                      className={
-                        report.rawText.suspectedClientOnlySpa ? 'text-red-700' : 'text-slate-900'
-                      }
-                    >
-                      {mainChars.toLocaleString('ja-JP')}
-                    </span>
-                    <span className="text-sm font-normal text-slate-400">文字</span>
-                  </dd>
-                  <MetricMeter
-                    value={report.rawText.suspectedClientOnlySpa ? 1 : mainChars >= 120 ? 10 : 5}
-                    total={10}
-                    tone={
-                      report.rawText.suspectedClientOnlySpa
-                        ? 'red'
-                        : mainChars >= 120
-                          ? 'emerald'
-                          : 'amber'
-                    }
-                  />
-                  <p className="mt-2 text-xs text-slate-500">
-                    ページ全体 {report.rawText.visibleCharCount.toLocaleString('ja-JP')}文字 · 比率 {report.rawText.textToHtmlRatio}%
-                  </p>
-                </>
-              )}
+          {/* Priority Top 3 Actions Strip (PSI-style impact-ranked immediate action list) */}
+          {priorityActions.length > 0 && (
+            <div className="mt-5 border-t border-slate-200/80 pt-5">
+              <div className="print-keep-with-next flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="text-[13.5px] font-bold text-slate-900">
+                  まず直す優先トップ{priorityActions.length}
+                </h2>
+                <span className="text-xs text-slate-500">
+                  検索・AI引用への影響が大きい順に並べています
+                </span>
+              </div>
+
+              <ol className="mt-3 divide-y divide-slate-100 rounded-lg border border-slate-200/80 bg-slate-50/45">
+                {priorityActions.map((act) => (
+                  <li
+                    key={act.id}
+                    className="print-avoid-break flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
+                  >
+                    <div className="flex min-w-0 items-start gap-2.5">
+                      <span className="mt-0.5 font-mono text-xs font-bold tabular-nums text-slate-400">
+                        {act.rank}.
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <PsiStatusShape status={act.severity} size={10} />
+                          <span className="text-[13.5px] font-semibold text-slate-900">
+                            <RichGlossaryText text={act.title} />
+                          </span>
+                          <span
+                            className={`text-[11.5px] font-semibold ${
+                              act.impact === 'high' ? 'text-red-700' : 'text-amber-700'
+                            }`}
+                          >
+                            {act.impactLabel}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
+                          <RichGlossaryText text={act.summary} />
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="print-hidden shrink-0 pl-5 sm:pl-0">
+                      {act.generatorTab ? (
+                        <button
+                          type="button"
+                          onClick={() => onOpenGeneratorForReport(report, act.generatorTab)}
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#1D4ED8] hover:bg-slate-50 whitespace-nowrap"
+                        >
+                          {act.actionLabel}
+                          <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        </button>
+                      ) : (
+                        <a
+                          href={act.targetAnchor}
+                          onClick={(e) => {
+                            const el = document.getElementById(act.targetAnchor.replace(/^#/, ''));
+                            if (el) {
+                              e.preventDefault();
+                              el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                            }
+                          }}
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                        >
+                          {act.actionLabel}
+                          <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        </a>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ol>
             </div>
-          </dl>
+          )}
         </div>
 
-        {/* Clean In-Report Quick Jump Bar */}
-        <nav
-          aria-label="レポート内セクション移動"
-          className="print-hidden flex items-center gap-6 overflow-x-auto rounded-b-xl border-t border-slate-200/80 bg-slate-50/75 px-6 py-3 text-[13px]"
-        >
-          {!htmlUnavailable && (
-            <a
-              href="#section-preview"
-              className="font-medium text-slate-600 hover:text-[#1D4ED8] whitespace-nowrap shrink-0"
-            >
-              見え方プレビュー
-            </a>
-          )}
-          <a
-            href="#section-robots"
-            className="font-medium text-slate-600 hover:text-[#1D4ED8] whitespace-nowrap shrink-0"
+        {/* Clean In-Report Quick Jump Bar with Mobile Horizontal-Scroll Fade Cue */}
+        <div className="print-hidden relative border-t border-slate-200/80 bg-slate-50/75">
+          <nav
+            aria-label="レポート内セクション移動"
+            className="flex items-center gap-5 overflow-x-auto px-5 py-3 pr-10 text-[13px] sm:gap-6 sm:px-6"
           >
-            1. ボット設定（{report.robots.bots.length}）
-          </a>
-          <a
-            href="#section-seo"
-            className="font-medium text-slate-600 hover:text-[#1D4ED8] whitespace-nowrap shrink-0"
-          >
-            2. SEO・HTML構造
-            {!htmlUnavailable && totalSeoIssues > 0 && (
-              <span className="ml-1 font-mono text-xs text-amber-700">
-                （要対応 {report.seoSummary.fail} / 推奨 {report.seoSummary.warn}）
-              </span>
+            {!htmlUnavailable && (
+              <a
+                href="#section-preview"
+                className="font-medium text-slate-600 hover:text-[#1D4ED8] whitespace-nowrap shrink-0"
+              >
+                見え方プレビュー
+              </a>
             )}
-          </a>
-          {!htmlUnavailable && report.seoChecks.length > 0 && (
             <a
-              href="#section-rationale"
+              href="#section-robots"
               className="font-medium text-slate-600 hover:text-[#1D4ED8] whitespace-nowrap shrink-0"
             >
-              診断の根拠
+              1. ボット設定（{report.robots.bots.length}）
             </a>
-          )}
-          <a
-            href="#section-raw-text"
-            className="font-medium text-slate-600 hover:text-[#1D4ED8] whitespace-nowrap shrink-0"
-          >
-            3. JSなし本文
-          </a>
-          <a
-            href="#section-structured"
-            className="font-medium text-slate-600 hover:text-[#1D4ED8] whitespace-nowrap shrink-0"
-          >
-            4. 構造化データ・llms.txt
-          </a>
-          <span className="ml-auto hidden text-xs text-slate-400 xl:inline whitespace-nowrap shrink-0">
-            ※ 点線の用語にカーソルを合わせると解説を表示
+            <a
+              href="#section-seo"
+              className="font-medium text-slate-600 hover:text-[#1D4ED8] whitespace-nowrap shrink-0"
+            >
+              2. SEO・HTML構造
+              {!htmlUnavailable && totalSeoIssues > 0 && (
+                <span className="ml-1 font-mono text-xs text-amber-700">
+                  （要対応 {report.seoSummary.fail} / 推奨 {report.seoSummary.warn}）
+                </span>
+              )}
+            </a>
+            <a
+              href="#section-raw-text"
+              className="font-medium text-slate-600 hover:text-[#1D4ED8] whitespace-nowrap shrink-0"
+            >
+              3. JSなし本文
+            </a>
+            <a
+              href="#section-structured"
+              className="font-medium text-slate-600 hover:text-[#1D4ED8] whitespace-nowrap shrink-0"
+            >
+              4. 構造化データ・llms.txt
+            </a>
+          </nav>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-[#F8FAFC] to-transparent md:hidden"
+          />
+        </div>
+
+        {/* Universal, Never-Clipped Glossary Tooltip Hint Bar (Desktop Hover + Mobile Tap) */}
+        <div className="print-hidden flex items-center justify-between gap-2 rounded-b-xl border-t border-slate-200/60 bg-white px-5 py-2 text-[11.5px] text-slate-500 sm:px-6">
+          <span className="inline-flex items-center gap-1.5">
+            <Info className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+            <span className="hidden sm:inline">
+              点線つきの専門用語にカーソルを合わせると、初心者向けの用語解説が表示されます。
+            </span>
+            <span className="sm:hidden">
+              点線つきの専門用語をタップすると解説が表示されます（上のメニューは左右にスクロール可）
+            </span>
           </span>
-        </nav>
+        </div>
       </section>
 
       {/* Visual Proof Anchor: Google Search Snippet & SNS Share Card Preview */}
@@ -1043,7 +1295,8 @@ export function InspectionReportView({
               <TermTooltip termId="robots-txt">robots.txt</TermTooltip>）
             </h2>
             <p className="mt-1 text-[13.5px] leading-relaxed text-slate-600">
-              主要{report.robots.bots.length}種のボットを「役割ごと」に4分類し、このページを読み取れる設定か確認しています。下のカードをクリックすると役割で絞り込めます。
+              主要{report.robots.bots.length}種のボットを「役割ごと」に4分類し、このページを読み取れる設定か確認しています。
+              <span className="print-hidden">下のカードをクリックすると役割で絞り込めます。</span>
             </p>
           </div>
 
@@ -1051,7 +1304,7 @@ export function InspectionReportView({
             <button
               type="button"
               onClick={() => setBotRoleFilter('all')}
-              className="self-start rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap lg:self-auto shrink-0"
+              className="print-hidden self-start rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap lg:self-auto shrink-0"
             >
               すべて表示に戻す（{report.robots.bots.length}種）
             </button>
@@ -1059,7 +1312,7 @@ export function InspectionReportView({
         </div>
 
         {/* Human-Friendly Clickable 4-Role Overview Strip */}
-        <div className="grid grid-cols-2 divide-x divide-y divide-slate-200/80 border-b border-slate-200/80 lg:grid-cols-4 lg:divide-y-0">
+        <div className="print-grid-4 print-avoid-break grid grid-cols-2 divide-x divide-y divide-slate-200/80 border-b border-slate-200/80 lg:grid-cols-4 lg:divide-y-0">
           {roleCards.map((card) => {
             const active = botRoleFilter === card.role;
             return (
@@ -1125,7 +1378,7 @@ export function InspectionReportView({
 
         {/* Responsive Card-on-Mobile / Table-on-Desktop Bot List */}
         <div className="divide-y divide-slate-100">
-          {botRoleFilter === 'all'
+          {effectiveBotRoleFilter === 'all'
             ? BOT_ROLE_ORDER.map((group) => {
                 const botsInGroup = report.robots.bots.filter(
                   (b) => b.role === group.role
@@ -1133,7 +1386,7 @@ export function InspectionReportView({
                 if (botsInGroup.length === 0) return null;
                 return (
                   <Fragment key={group.role}>
-                    <div className="bg-slate-50/85 px-5 py-2.5 text-[12.5px] font-semibold text-slate-700 sm:px-6">
+                    <div className="print-keep-with-next bg-slate-50/85 px-5 py-2.5 text-[12.5px] font-semibold text-slate-700 sm:px-6">
                       <span>{group.title}</span>
                       <span className="mt-0.5 block font-normal text-slate-500 sm:mt-0 sm:ml-2 sm:inline">
                         — {group.subtitle}
@@ -1187,58 +1440,123 @@ export function InspectionReportView({
         id="section-seo"
         className="scroll-mt-20 overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
       >
-        <div className="flex flex-col gap-3 border-b border-slate-200/80 px-6 py-5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3.5 border-b border-slate-200/80 px-5 py-5 sm:px-6">
           <div>
-            <h2 className="text-[17px] font-bold text-slate-900">
-              2. 基礎SEO・HTML構造チェック（必須5項目 ＋ 推奨5項目）
+            <h2 className="text-[17px] font-bold leading-snug text-slate-900">
+              2. 基礎SEO・HTML構造チェック
+              <span className="whitespace-nowrap">（必須5項目 ＋ 推奨5項目）</span>
             </h2>
             <p className="mt-1 text-[13.5px] leading-relaxed text-slate-600">
-              まず押さえたい「必須の基本項目」と、整えると親切な「推奨項目」に分けています。確認が必要な項目は淡い背景色で強調されます。
+              要対応・確認推奨の項目を優先順に表示し、合格項目は下部に折りたたんでいます。各項目から見直しヒントやGoogle公式ドキュメント・検索品質評価ガイドラインの根拠をその場で開けます。
             </p>
           </div>
 
           {!htmlUnavailable && (
-            <div
-              role="group"
-              aria-label="SEO項目フィルタ"
-              className="print-hidden flex flex-wrap sm:flex-nowrap items-center gap-1 rounded-lg bg-slate-100 p-1 self-start sm:self-auto shrink-0"
-            >
-              <button
-                type="button"
-                onClick={() => setSeoFilter('all')}
-                className={`min-h-[36px] rounded-md px-3 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 ${
-                  seoFilter === 'all'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+            <div className="print-hidden flex flex-wrap items-center gap-2">
+              <div
+                role="group"
+                aria-label="SEO項目フィルタ"
+                className="flex flex-wrap sm:flex-nowrap items-center gap-1 rounded-lg bg-slate-100 p-1"
               >
-                全項目 ({report.seoChecks.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setSeoFilter('critical')}
-                className={`min-h-[36px] rounded-md px-3 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 ${
-                  seoFilter === 'critical'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+                <button
+                  type="button"
+                  onClick={() => setSeoFilter('all')}
+                  className={`min-h-[34px] rounded-md px-2.5 py-1 text-xs font-semibold whitespace-nowrap shrink-0 ${
+                    seoFilter === 'all'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  全項目 ({report.seoChecks.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSeoFilter('critical')}
+                  className={`min-h-[34px] rounded-md px-2.5 py-1 text-xs font-semibold whitespace-nowrap shrink-0 ${
+                    seoFilter === 'critical'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  必須のみ ({criticalChecks.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSeoFilter('issues')}
+                  className={`min-h-[34px] rounded-md px-2.5 py-1 text-xs font-semibold whitespace-nowrap shrink-0 ${
+                    seoFilter === 'issues'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  要確認のみ ({totalSeoIssues})
+                </button>
+              </div>
+
+              {/* PSI-Style Simple / Detailed View Toggle */}
+              <div
+                role="group"
+                aria-label="表示密度の切替"
+                className="flex items-center gap-1 rounded-lg bg-slate-100 p-1"
               >
-                必須のみ ({criticalChecks.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setSeoFilter('issues')}
-                className={`min-h-[36px] rounded-md px-3 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 ${
-                  seoFilter === 'issues'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                要確認のみ ({totalSeoIssues})
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setSeoViewMode('simple')}
+                  aria-pressed={seoViewMode === 'simple'}
+                  className={`min-h-[34px] rounded-md px-2.5 py-1 text-xs font-semibold whitespace-nowrap shrink-0 ${
+                    seoViewMode === 'simple'
+                      ? 'bg-white text-[#1D4ED8] shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  シンプル表示
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSeoViewMode('detailed')}
+                  aria-pressed={seoViewMode === 'detailed'}
+                  className={`min-h-[34px] rounded-md px-2.5 py-1 text-xs font-semibold whitespace-nowrap shrink-0 ${
+                    seoViewMode === 'detailed'
+                      ? 'bg-white text-[#1D4ED8] shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  詳細表示
+                </button>
+              </div>
+
+              {filteredChecks.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleToggleAllVisibleRationales}
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+                >
+                  <BookOpen className="h-3.5 w-3.5 text-[#1D4ED8]" aria-hidden="true" />
+                  {allVisibleRationalesOpen ? '根拠をすべて閉じる' : '根拠をすべて開く'}
+                </button>
+              )}
             </div>
           )}
         </div>
+
+        {/* 3-Zone Threshold Range Bars (Title / Meta Description / Initial HTML Main Text) */}
+        {!htmlUnavailable && (
+          <div className="print-avoid-break border-b border-slate-200/80 bg-slate-50/40 px-5 py-4 sm:px-6">
+            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+              <div className="text-xs font-semibold text-slate-700">
+                主要3指標の適正レンジ（緑ゾーンとの距離）
+              </div>
+              <div className="text-[11px] text-slate-500">
+                丸いピンが現在の設定値です
+              </div>
+            </div>
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-3 md:gap-6">
+              {thresholdMetrics.map((metric) => (
+                <ThresholdRangeBar key={metric.id} metric={metric} />
+              ))}
+            </div>
+          </div>
+        )}
 
         {htmlUnavailable ? (
           <div className="px-6 py-6 space-y-3.5 text-[13.5px] leading-[1.75] text-slate-600">
@@ -1279,59 +1597,84 @@ export function InspectionReportView({
           </div>
         ) : (
           <div>
-            {/* Clean Desktop Column Header */}
-            <div className="hidden border-b border-slate-200/80 bg-slate-50/70 px-6 py-2.5 text-xs font-semibold text-slate-500 md:grid md:grid-cols-12 md:gap-5">
-              <div className="md:col-span-4">判定 / チェック項目</div>
-              <div className="md:col-span-4">いまの設定値</div>
-              <div className="md:col-span-4">見直しのヒント</div>
-            </div>
+            {/* Column Header shown in Detailed Mode */}
+            {effectiveSeoViewMode === 'detailed' && (
+              <div className="print-keep-with-next hidden border-b border-slate-200/80 bg-slate-50/70 px-6 py-2.5 text-xs font-semibold text-slate-500 md:grid md:grid-cols-12 md:gap-5">
+                <div className="md:col-span-4">判定 / チェック項目</div>
+                <div className="md:col-span-4">いまの設定値</div>
+                <div className="md:col-span-4">見直しのヒント</div>
+              </div>
+            )}
 
-            {seoFilter === 'all' ? (
+            {/* Actionable Issues First (Sorted Fail -> Warn, Critical -> Recommended) */}
+            {activeSeoIssues.length > 0 ? (
               <div>
-                <div className="border-b border-slate-100 bg-slate-50/85 px-6 py-2.5 text-[12.5px] font-semibold text-slate-700">
-                  必須の基本チェック（{report.seoSummary.criticalPass} / {report.seoSummary.criticalTotal} クリア）
+                <div className="print-keep-with-next border-b border-slate-100 bg-slate-50/85 px-5 py-2.5 text-[12.5px] font-semibold text-slate-700 sm:px-6">
+                  要対応・確認推奨（{activeSeoIssues.length}件）
                   <span className="ml-2 font-normal text-slate-500">
-                    — 検索・AIクローラーがページを正しく認識するための土台
+                    — 優先度の高い項目から並べています
                   </span>
                 </div>
                 <div className="divide-y divide-slate-100">
-                  {criticalChecks.map((item) => (
+                  {activeSeoIssues.map((item) => (
                     <SeoCheckRow
                       key={item.id}
                       item={item}
-                      showPriorityMeta={false}
-                      onJumpToRationale={handleJumpToRationale}
-                    />
-                  ))}
-                </div>
-
-                <div className="border-y border-slate-100 bg-slate-50/85 px-6 py-2.5 text-[12.5px] font-semibold text-slate-700">
-                  推奨・加点チェック（{report.seoSummary.recommendedPass} / {report.seoSummary.recommendedTotal} クリア）
-                  <span className="ml-2 font-normal text-slate-500">
-                    — 必須ではありませんが、整えると共有表示や構造理解が向上
-                  </span>
-                </div>
-                <div className="divide-y divide-slate-100">
-                  {recommendedChecks.map((item) => (
-                    <SeoCheckRow
-                      key={item.id}
-                      item={item}
-                      showPriorityMeta={false}
-                      onJumpToRationale={handleJumpToRationale}
+                      viewMode={effectiveSeoViewMode}
+                      showPriorityMeta={true}
+                      isRationaleOpen={expandedRationaleIds.includes(item.id)}
+                      onToggleRationale={toggleRationale}
                     />
                   ))}
                 </div>
               </div>
             ) : (
-              <div className="divide-y divide-slate-100">
-                {filteredChecks.map((item) => (
-                  <SeoCheckRow
-                    key={item.id}
-                    item={item}
-                    showPriorityMeta={seoFilter === 'issues'}
-                    onJumpToRationale={handleJumpToRationale}
-                  />
-                ))}
+              <div className="flex items-center gap-2 border-b border-slate-100 bg-emerald-50/50 px-5 py-4 text-[13.5px] font-semibold text-emerald-800 sm:px-6">
+                <PsiStatusShape status="pass" size={11} />
+                要対応・確認推奨の項目はありません（対象 {filteredChecks.length}項目すべて合格）
+              </div>
+            )}
+
+            {/* PSI-Style Collapsible "Passed Audits" Bar (Collapsed by Default, Auto-Expanded in Print/PDF) */}
+            {passedSeoChecks.length > 0 && (
+              <div className="border-t border-slate-200/80">
+                <button
+                  type="button"
+                  onClick={() => setShowPassedChecks((v) => !v)}
+                  aria-expanded={effectiveShowPassedChecks}
+                  className="print-keep-with-next flex w-full items-center justify-between gap-3 bg-slate-50/75 px-5 py-3.5 text-left transition-colors hover:bg-slate-100/75 sm:px-6"
+                >
+                  <span className="inline-flex items-center gap-2 text-[13px] font-semibold text-slate-800">
+                    <PsiStatusShape status="pass" size={10} />
+                    合格したチェック（{passedSeoChecks.length}件）
+                    <span className="hidden font-normal text-slate-500 sm:inline">
+                      — 問題なくクリアしている項目
+                    </span>
+                  </span>
+                  <span className="print-hidden inline-flex items-center gap-1 text-xs font-semibold text-slate-600 whitespace-nowrap shrink-0">
+                    {effectiveShowPassedChecks ? '折りたたむ' : '表示する'}
+                    {effectiveShowPassedChecks ? (
+                      <ChevronUp className="h-4 w-4 text-slate-400" aria-hidden="true" />
+                    ) : (
+                      <ChevronDown className="h-4 w-4 text-slate-400" aria-hidden="true" />
+                    )}
+                  </span>
+                </button>
+
+                {effectiveShowPassedChecks && (
+                  <div className="divide-y divide-slate-100 border-t border-slate-100">
+                    {passedSeoChecks.map((item) => (
+                      <SeoCheckRow
+                        key={item.id}
+                        item={item}
+                        viewMode={effectiveSeoViewMode}
+                        showPriorityMeta={true}
+                        isRationaleOpen={expandedRationaleIds.includes(item.id)}
+                        onToggleRationale={toggleRationale}
+                      />
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -1401,19 +1744,15 @@ export function InspectionReportView({
                 )}
               </div>
             )}
+            <div className="border-t border-slate-200/70 bg-slate-50/40 px-5 py-2.5 text-[11.5px] leading-relaxed text-slate-500 sm:px-6">
+              ※ 各項目の「診断の根拠」は、Google 検索セントラル公式ドキュメント・Google 検索品質評価ガイドライン（Search Quality Evaluator Guidelines）・Web 標準仕様の公開内容を要約しています。
+            </div>
           </>
         )}
       </section>
 
-      {/* Dedicated Section: SEO Rationale with Official Google Documentation & Quality Guidelines Citations */}
-      <SeoRationaleSection
-        report={report}
-        focusedCheckId={focusedRationaleId}
-        focusRequestTick={focusRationaleTick}
-      />
-
-      {/* Section 3 & 4: Two-Column Technical Inspection (No-JS Text + JSON-LD & llms.txt) */}
-      <div className="grid grid-cols-1 gap-7 lg:grid-cols-2 lg:items-stretch">
+      {/* Section 3 & 4: Two-Column Technical Inspection (Stacks cleanly to 1 column on A4 Print) */}
+      <div className="print-stack grid grid-cols-1 gap-7 lg:grid-cols-2 lg:items-stretch">
         {/* No-JS Raw Text Preview */}
         <section
           id="section-raw-text"
@@ -1436,9 +1775,16 @@ export function InspectionReportView({
             <div className="flex flex-1 flex-col space-y-5 p-6">
               <div className="grid grid-cols-3 divide-x divide-slate-100 border-b border-slate-100 pb-4">
                 <div className="pr-3">
-                  <div className="text-xs text-slate-500">初期本文文字数</div>
-                  <div className="mt-1 font-mono text-lg font-bold tabular-nums text-slate-900">
-                    {report.rawText.visibleCharCount.toLocaleString('ja-JP')}
+                  <div className="text-xs text-slate-500">メイン本文文字数</div>
+                  <div
+                    className={`mt-1 font-mono text-lg font-bold tabular-nums ${
+                      report.rawText.suspectedClientOnlySpa ? 'text-red-700' : 'text-slate-900'
+                    }`}
+                  >
+                    {mainChars.toLocaleString('ja-JP')}
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-slate-400">
+                    全体 {report.rawText.visibleCharCount.toLocaleString('ja-JP')}文字
                   </div>
                 </div>
                 <div className="px-3">
@@ -1448,19 +1794,40 @@ export function InspectionReportView({
                   </div>
                 </div>
                 <div className="pl-3">
-                  <div className="text-xs text-slate-500">テキスト比率</div>
+                  <div className="text-xs text-slate-500">
+                    <TermTooltip termId="text-ratio">テキスト比率</TermTooltip>
+                  </div>
                   <div className="mt-1 font-mono text-lg font-bold tabular-nums text-slate-900">
                     {report.rawText.textToHtmlRatio}%
                   </div>
                 </div>
               </div>
 
+              {mainTextThreshold && (
+                <div className="rounded-lg border border-slate-200/80 bg-slate-50/50 px-4 py-3">
+                  <ThresholdRangeBar metric={mainTextThreshold} compact />
+                </div>
+              )}
+
               {report.rawText.suspectedClientOnlySpa && report.rawText.spaReason && (
-                <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-[13px] leading-[1.75] text-red-800">
-                  <strong className="font-semibold">
-                    JavaScript依存（<TermTooltip termId="spa">SPA</TermTooltip>）の可能性：
-                  </strong>
-                  <RichGlossaryText text={report.rawText.spaReason} />
+                <div className="space-y-2.5 rounded-lg border border-red-200 bg-red-50 px-4 py-3.5 text-[13px] leading-[1.75] text-red-800">
+                  <div>
+                    <strong className="font-semibold">
+                      JavaScript依存（<TermTooltip termId="spa">SPA</TermTooltip>）の可能性：
+                    </strong>
+                    <RichGlossaryText text={report.rawText.spaReason} />
+                  </div>
+                  <div className="print-hidden">
+                    <button
+                      type="button"
+                      onClick={() => onOpenGeneratorForReport(report, 'spa')}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-50"
+                    >
+                      <Code2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      SPA / SSR対策の修正プロンプトを開く
+                      <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -1595,6 +1962,27 @@ export function InspectionReportView({
       <p className="text-xs leading-relaxed text-slate-500">
         ※ 公開されているHTML・robots.txt・llms.txt・sitemap.xml の技術設定のみをその場で解析しています（検索順位やAI引用を保証するものではありません）。
       </p>
+
+      {/* Formal Print / PDF Footer (Visible only in @media print) */}
+      <footer className="print-only print-avoid-break border-t border-slate-300 pt-3 text-[10.5px] leading-relaxed text-slate-500">
+        <div className="flex items-center justify-between gap-4">
+          <span>CrawlLens（無料SEO・AI検索クローラー技術チェッカー）出力レポート</span>
+          <span className="font-mono tabular-nums">
+            出力日時: {new Date().toLocaleString('ja-JP')}
+          </span>
+        </div>
+      </footer>
+
+      {/* Report Share & Export Modal */}
+      <ShareReportModal
+        report={report}
+        isOpen={shareModalOpen}
+        onClose={() => setShareModalOpen(false)}
+        onTriggerPdf={handleDownloadPdf}
+        onCopyHandoffMemo={handleCopyHandoffMemo}
+        onCopyMarkdown={handleCopyMarkdown}
+        onDownloadMarkdown={handleDownloadMarkdown}
+      />
     </div>
   );
 }

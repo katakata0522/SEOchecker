@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Globe, ImageOff } from 'lucide-react';
 import type { InspectionReport } from '../shared/types';
 import { safeExternalHref } from '../shared/urlSecurity';
+import { RichGlossaryText, TermTooltip } from './TermTooltip';
 
 interface SearchSocialPreviewProps {
   report: InspectionReport;
@@ -66,7 +67,8 @@ export function SearchSocialPreview({ report }: SearchSocialPreviewProps) {
 
   const { host, trail } = formatGoogleBreadcrumb(report.finalUrl);
   const displayTitle = report.meta.title || '（title未設定：URLや見出しが自動表示されます）';
-  const titleTruncated = report.meta.titleLength > 60;
+  const titleTooLong = report.meta.titleLength > 65;
+  const titleNearLimit = report.meta.titleLength > 60 && report.meta.titleLength <= 65;
   const displayDescription =
     report.meta.description ||
     (report.rawText.excerpt
@@ -99,7 +101,10 @@ export function SearchSocialPreview({ report }: SearchSocialPreviewProps) {
           検索結果・SNS共有での見え方プレビュー
         </h2>
         <p className="mt-0.5 text-[13px] text-slate-600">
-          現在の title・description・OGP 設定をもとに、Google検索やX・LINE共有時の表示イメージを再現しています。
+          現在の <TermTooltip termId="title-tag">titleタグ</TermTooltip>・
+          <TermTooltip termId="meta-description">meta description</TermTooltip>・
+          <TermTooltip termId="ogp">OGP</TermTooltip>{' '}
+          設定をもとに、Google検索やX・LINE共有時の表示イメージを再現しています。
         </p>
       </div>
 
@@ -146,15 +151,19 @@ export function SearchSocialPreview({ report }: SearchSocialPreviewProps) {
           <div className="text-xs text-slate-500 leading-relaxed">
             {!report.meta.title ? (
               <span className="font-medium text-red-700">
-                titleタグが空です。検索結果で内容が伝わらないため最優先で設定してください。
+                <RichGlossaryText text="titleタグが空です。検索結果で内容が伝わらないため最優先で設定してください。" />
               </span>
-            ) : titleTruncated ? (
+            ) : titleTooLong ? (
               <span className="font-medium text-amber-700">
-                titleが60文字を超えています。重要なキーワードは前半30文字以内に置くと省略されにくくなります。
+                <RichGlossaryText text="titleタグが65文字を超えています。検索結果では約30〜60文字で省略されやすいため、重要な語句を前半に置くと親切です。" />
+              </span>
+            ) : titleNearLimit ? (
+              <span>
+                <RichGlossaryText text="titleタグは基準内（10〜65文字）ですが60文字超のため、スマホ検索結果では後半が省略される場合があります。" />
               </span>
             ) : !report.meta.description ? (
               <span>
-                meta description は未設定です。ページ要点を60〜120文字で書くとクリック時の安心感が高まります。
+                <RichGlossaryText text="meta description は未設定です。ページ要点を60〜160文字で書くとクリック時の安心感が高まります。" />
               </span>
             ) : (
               <span>タイトル・説明文ともに検索結果で読みやすい長さです。</span>
@@ -166,7 +175,9 @@ export function SearchSocialPreview({ report }: SearchSocialPreviewProps) {
         <div className="p-6 flex flex-col justify-between gap-4">
           <div>
             <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
-              <span className="font-semibold text-slate-700">SNS・チャット共有カード（OGP）</span>
+              <span className="font-semibold text-slate-700">
+                SNS・チャット共有カード（<TermTooltip termId="ogp">OGP</TermTooltip>）
+              </span>
               <span className="font-mono">
                 {report.meta.twitterCard ?? 'card未指定'}
               </span>
@@ -215,7 +226,7 @@ export function SearchSocialPreview({ report }: SearchSocialPreviewProps) {
                     : 'text-slate-500'
                 }
               >
-                {ogImageStatusNote}
+                <RichGlossaryText text={ogImageStatusNote} />
               </span>
             ) : (
               <span>OGP画像・タイトル・説明文が正しく設定されています。</span>

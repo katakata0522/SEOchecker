@@ -6,8 +6,11 @@ import {
   generateJsonLdSnippet,
   generateLlmsTxt,
   generateMetaTagsSnippet,
+  generateSpaFixPrompt,
   recommendGeneratorTab,
+  type SpaFrameworkId,
 } from '../shared/generators';
+import { RichGlossaryText, TermTooltip } from './TermTooltip';
 import {
   BOT_DEFINITIONS,
   extractWildcardDisallowPaths,
@@ -54,6 +57,7 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [inheritedDisallowCount, setInheritedDisallowCount] = useState<number | null>(null);
   const [hasExistingRobots, setHasExistingRobots] = useState(false);
+  const [spaFramework, setSpaFramework] = useState<SpaFrameworkId>('vite-react');
 
   const [robotsConfig, setRobotsConfig] = useState<RobotsGeneratorConfig>({
     preset: 'block-training-allow-search',
@@ -237,6 +241,19 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
   const generatedMeta = useMemo(() => generateMetaTagsSnippet(metaConfig), [metaConfig]);
   const generatedLlms = useMemo(() => generateLlmsTxt(llmsConfig), [llmsConfig]);
   const generatedJsonLd = useMemo(() => generateJsonLdSnippet(jsonLdConfig), [jsonLdConfig]);
+  const generatedSpaPrompt = useMemo(
+    () =>
+      generateSpaFixPrompt({
+        framework: spaFramework,
+        targetUrl: seedReport?.finalUrl ?? metaConfig.canonicalUrl,
+        pageTitle: seedReport?.meta.title || metaConfig.title,
+        mainCharCount:
+          seedReport?.rawText.mainContentCharCount ??
+          seedReport?.rawText.visibleCharCount ??
+          0,
+      }),
+    [spaFramework, seedReport, metaConfig.canonicalUrl, metaConfig.title]
+  );
 
   const activeCode =
     tab === 'robots'
@@ -245,7 +262,9 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
         ? generatedMeta
         : tab === 'llms'
           ? generatedLlms
-          : generatedJsonLd;
+          : tab === 'spa'
+            ? generatedSpaPrompt
+            : generatedJsonLd;
 
   const activeFilename =
     tab === 'robots'
@@ -254,7 +273,9 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
         ? 'head-meta-tags.html'
         : tab === 'llms'
           ? 'llms.txt'
-          : 'structured-data.html';
+          : tab === 'spa'
+            ? 'spa-ssr-fix-prompt.md'
+            : 'structured-data.html';
 
   const codeLines = useMemo(() => activeCode.replace(/\n$/, '').split('\n'), [activeCode]);
 
@@ -308,7 +329,7 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
             修正コード・設定ファイル生成
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            診断で見つかった不足点に合わせて、そのまま貼れる robots.txt・&lt;head&gt;メタタグ・JSON-LD・llms.txt を作成します。
+            <RichGlossaryText text="診断で見つかった不足点に合わせて、そのまま貼れる robots.txt・<title>等のメタタグ・JSON-LD・llms.txt・SPA対策プロンプトを作成します。" />
           </p>
         </div>
 
@@ -323,6 +344,7 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
               { id: 'meta', label: '<head>メタタグ' },
               { id: 'jsonld', label: 'JSON-LD' },
               { id: 'llms', label: 'llms.txt' },
+              { id: 'spa', label: 'SPA / SSR対策' },
             ] as const
           ).map((item) => (
             <button
@@ -346,7 +368,17 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
       {seedReport && recommendation && (
         <div className="rounded-lg border border-slate-200/90 bg-white px-4 py-3 text-xs leading-relaxed text-slate-700">
           <span className="font-mono font-semibold text-slate-900">{seedReport.origin}</span>：
-          {recommendation.reason}
+          <RichGlossaryText
+            text={
+              initialTab === 'spa' && tab === 'spa'
+                ? `初期HTMLの本文が不足しているため、SPA / SSR対策の修正プロンプトタブを開きました。${
+                    recommendation.tab === 'robots'
+                      ? '（あわせて robots.txt タブのAI検索ボット許可設定も確認してください）'
+                      : ''
+                  }`
+                : recommendation.reason
+            }
+          />
         </div>
       )}
 
@@ -509,22 +541,22 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
           {tab === 'meta' && (
             <div className="space-y-4">
               <p className="text-xs leading-relaxed text-slate-600">
-                Google検索の見出し・説明文、正規URL（canonical）、X・LINE共有カード（OGP）をまとめて生成します。管理画面がある場合は各欄の文言をそのまま転記しても使えます。
+                <RichGlossaryText text="Google検索の見出し・meta description、正規URL（canonical）、X・LINE共有カード（OGP）をまとめて生成します。管理画面がある場合は各欄の文言をそのまま転記しても使えます。" />
               </p>
 
               <div>
                 <div className="flex items-center justify-between">
                   <label htmlFor="meta-title" className="text-xs font-semibold text-slate-700">
-                    ページタイトル（&lt;title&gt;）
+                    ページタイトル（<TermTooltip termId="title-tag">&lt;title&gt;</TermTooltip>）
                   </label>
                   <span
                     className={`font-mono text-[11px] tabular-nums ${
-                      metaConfig.title.length >= 10 && metaConfig.title.length <= 60
+                      metaConfig.title.length >= 10 && metaConfig.title.length <= 65
                         ? 'text-emerald-700'
                         : 'text-amber-700'
                     }`}
                   >
-                    {metaConfig.title.length}文字（目安 25〜60）
+                    {metaConfig.title.length}文字（基準 10〜65 / 推奨 30〜60）
                   </span>
                 </div>
                 <input
@@ -1177,6 +1209,73 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
               )}
             </>
           )}
+
+          {tab === 'spa' && (
+            <div className="space-y-4">
+              <p className="text-xs leading-[1.75] text-slate-600">
+                <RichGlossaryText text="JavaScriptを動かさないAI検索クローラーから見て本文が白紙になる SPA 課題を解決するための、AIコーディングツール（Cursor・Bolt・v0・AI Studio・Claude Code 等）へそのまま貼れる修正依頼プロンプトです。" />
+              </p>
+
+              <div>
+                <div className="text-xs font-semibold text-slate-700">
+                  サイトの制作環境を選択
+                </div>
+                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {(
+                    [
+                      {
+                        id: 'vite-react',
+                        title: 'Vite + React（バイブコーディング定番）',
+                        desc: 'プリレンダリングや初期HTML埋め込みを指示',
+                      },
+                      {
+                        id: 'nextjs',
+                        title: 'Next.js（App Router / Pages）',
+                        desc: 'Server Component化・SSR出力を指示',
+                      },
+                      {
+                        id: 'astro',
+                        title: 'Astro',
+                        desc: '静的HTML出力と client:* の見直しを指示',
+                      },
+                      {
+                        id: 'static-cms',
+                        title: 'WordPress / Shopify / STUDIO 等',
+                        desc: '画像内文字やJS遅延表示の見直しを指示',
+                      },
+                    ] as { id: SpaFrameworkId; title: string; desc: string }[]
+                  ).map((fw) => (
+                    <button
+                      key={fw.id}
+                      type="button"
+                      onClick={() => setSpaFramework(fw.id)}
+                      className={`rounded-lg border p-3 text-left transition-colors ${
+                        spaFramework === fw.id
+                          ? 'border-[#1D4ED8] bg-[#EFF6FF]'
+                          : 'border-slate-200 bg-white hover:bg-slate-50'
+                      }`}
+                    >
+                      <div
+                        className={`text-xs font-semibold ${
+                          spaFramework === fw.id ? 'text-[#1D4ED8]' : 'text-slate-900'
+                        }`}
+                      >
+                        {fw.title}
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-slate-500">{fw.desc}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-slate-200/80 bg-slate-50/80 p-3.5 text-xs leading-[1.75] text-slate-600 space-y-1.5">
+                <div className="font-semibold text-slate-800">なぜこれが必要なの？</div>
+                <p>
+                  <RichGlossaryText text="通常のブラウザでは JavaScript が動いて画面が表示されますが、ChatGPT検索やPerplexity等のAIボットは最初のHTMLだけを読むケースが多く、SPA のままだと中身が空っぽに見えてしまいます。SSR や事前HTML生成に切り替えると確実に読まれるようになります。" />
+                </p>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Right: Sticky Line-Numbered Live Code Preview & Deployment Guide */}
@@ -1198,7 +1297,9 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
                       ? '対象ページの <head> 内に貼り付けてください'
                       : tab === 'llms'
                         ? 'ドメイン直下（/llms.txt）に配置してください（任意）'
-                        : '対象ページの <head> 内に貼り付けてください'}
+                        : tab === 'spa'
+                          ? 'お使いのAI開発ツールやエンジニアへそのまま渡せます'
+                          : '対象ページの <head> 内に貼り付けてください'}
                 </div>
               </div>
 
@@ -1235,15 +1336,22 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
               <table className="w-full border-collapse">
                 <tbody>
                   {codeLines.map((line, i) => {
-                    const isComment = line.trim().startsWith('#');
+                    const isHeading = tab === 'spa' && line.trim().startsWith('#');
+                    const isComment = tab !== 'spa' && line.trim().startsWith('#');
                     return (
                       <tr key={i} className="hover:bg-white/[0.03]">
                         <td className="w-10 select-none pl-4 pr-3 text-right align-top text-[11px] tabular-nums text-slate-500">
                           {i + 1}
                         </td>
                         <td
-                          className={`pr-5 whitespace-pre ${
-                            isComment ? 'text-slate-400' : 'text-slate-100'
+                          className={`pr-5 ${
+                            tab === 'spa' ? 'whitespace-pre-wrap break-words' : 'whitespace-pre'
+                          } ${
+                            isHeading
+                              ? 'font-semibold text-sky-300'
+                              : isComment
+                                ? 'text-slate-400'
+                                : 'text-slate-100'
                           }`}
                         >
                           {line || ' '}
@@ -1265,7 +1373,9 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
                   ? '<head> メタタグの貼り付け・設定ガイド'
                   : tab === 'llms'
                     ? 'llms.txt の設置先ガイド（任意）'
-                    : 'JSON-LD の貼り付け先ガイド'}
+                    : tab === 'spa'
+                      ? 'SPA / SSR対策の進め方ガイド'
+                      : 'JSON-LD の貼り付け先ガイド'}
             </div>
             {tab === 'robots' && (
               <ul className="mt-2.5 space-y-2 list-disc pl-4">
@@ -1317,6 +1427,18 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
                 <li>
                   <strong className="font-semibold text-slate-800">WordPress / EC管理画面：</strong>
                   「head内カスタムコード」または記事内の「カスタムHTML」ブロックに貼り付けます（SEOプラグイン側で同種のスキーマが自動出力されていないかご確認ください）。
+                </li>
+              </ul>
+            )}
+            {tab === 'spa' && (
+              <ul className="mt-2.5 space-y-2 list-disc pl-4">
+                <li>
+                  <strong className="font-semibold text-slate-800">AIコーディングツールをお使いの方：</strong>
+                  上のプロンプトをそのままコピーして、Cursor・Bolt・v0・AI Studio 等のチャット欄に貼り付けて実行してください。
+                </li>
+                <li>
+                  <strong className="font-semibold text-slate-800">修正後の確認方法：</strong>
+                  公開し直したら CrawlLens で同じURLを再診断し、「初期HTMLのメイン本文」が増えていれば完了です。
                 </li>
               </ul>
             )}

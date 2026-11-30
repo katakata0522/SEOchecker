@@ -8,6 +8,7 @@ import {
 import { BOT_DEFINITIONS } from '../shared/robotsParser';
 import type { BotRole } from '../shared/types';
 import { BotDetailPage } from './BotDetailPage';
+import { RichGlossaryText, TermTooltip } from './TermTooltip';
 
 interface BotGuideViewProps {
   selectedBotSlug: string | null;
@@ -96,10 +97,10 @@ export function BotGuideView({
       <section className="overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
         <div className="border-b border-slate-200/80 px-6 py-4">
           <h2 className="text-[15.5px] font-bold text-slate-900">
-            まず30秒でわかる：AIボットと robots.txt のしくみ
+            まず30秒でわかる：AIボットと <TermTooltip termId="robots-txt">robots.txt</TermTooltip> のしくみ
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
-            用語でつまずきやすい3つの言葉だけ、日常の例えで整理しています。
+            用語でつまずきやすい3つの言葉だけ、日常の例えで整理しています（点線の用語はホバー／タップで解説を表示）。
           </p>
         </div>
         <div className="grid grid-cols-1 divide-y divide-slate-200/80 md:grid-cols-3 md:divide-x md:divide-y-0">
@@ -108,7 +109,7 @@ export function BotGuideView({
               01. クローラーと robots.txt って何？
             </div>
             <p className="mt-2 text-[13.5px] leading-[1.8] text-slate-700">
-              クローラーは人の代わりにサイトを読みに来る自動ロボットです。サイトのいちばん上（<span className="font-mono text-xs text-slate-900">/robots.txt</span>）に立ち入りルールを書けますが、何も書かなければ基本は「全ボット許可」になります。
+              <RichGlossaryText text="クローラーは人の代わりにサイトを読みに来る自動ロボットです。サイトのいちばん上（/robots.txt）に立ち入りルールを書けますが、何も書かなければ基本は「全ボット許可」になります。" />
             </p>
           </div>
           <div className="p-6">
@@ -116,7 +117,7 @@ export function BotGuideView({
               02. なぜボットごとに設定を分けるの？
             </div>
             <p className="mt-2 text-[13.5px] leading-[1.8] text-slate-700">
-              ロボットは来るときに「名札（<span className="font-mono text-xs text-slate-900">User-Agent</span>）」を見せます。学習用の <span className="font-mono text-xs text-slate-900">GPTBot</span> と検索用の <span className="font-mono text-xs text-slate-900">OAI-SearchBot</span> は名札が別なので、「検索は歓迎・学習だけお断り」と使い分けできます。
+              <RichGlossaryText text="ロボットは来るときに「名札（User-Agent）」を見せます。学習用の GPTBot と検索用の OAI-SearchBot は名札が別なので、「検索は歓迎・学習だけお断り」と使い分けできます。" />
             </p>
           </div>
           <div className="p-6">
@@ -124,7 +125,7 @@ export function BotGuideView({
               03. バイブコーディング時の落とし穴
             </div>
             <p className="mt-2 text-[13.5px] leading-[1.8] text-slate-700">
-              多くのAI検索ボットはJavaScriptを動かさず、サーバーが最初に返すHTMLだけを読みます。ボットを許可していても、画面の中身がJS描画だけだと「ほぼ白紙のページ」に見えてしまいます。
+              <RichGlossaryText text="多くのAI検索ボットはJavaScriptを動かさず、サーバーが最初に返すHTMLだけを読みます。ボットを許可していても、画面の中身がSPA（JS描画だけ）だと「ほぼ白紙のページ」に見えてしまいます。" />
             </p>
           </div>
         </div>
@@ -237,7 +238,7 @@ export function BotGuideView({
                 </div>
 
                 <div className="md:col-span-5 text-[13.5px] leading-[1.7] text-slate-700">
-                  {guide.oneLineSummary}
+                  <RichGlossaryText text={guide.oneLineSummary} />
                 </div>
 
                 <div className="md:col-span-2 md:text-right">
@@ -267,15 +268,15 @@ export function BotGuideView({
             <ul className="mt-3.5 space-y-3 text-[13.5px] leading-[1.75] text-slate-600">
               <li>
                 <strong className="text-slate-900">1. ボット別の巡回可否（{BOT_DEFINITIONS.length}種）：</strong>
-                robots.txt をRFC 9309の優先順位ルールで解析し、「従来検索」「AI検索・引用」「ユーザー操作時取得」「AI学習・生成AI利用」の4区分で許可状態を判定します。
+                <RichGlossaryText text="robots.txt を RFC 9309 の優先順位ルールで解析し、「従来検索」「AI検索・引用」「ユーザー操作時取得」「AI学習・生成AI利用」の4区分で許可状態を判定します。" />
               </li>
               <li>
                 <strong className="text-slate-900">2. JSなしでの本文読取可否：</strong>
-                JavaScriptを実行しないクローラーが見る素のHTMLから本文を抽出し、SPAによる白紙リスクを可視化します。
+                <RichGlossaryText text="JavaScriptを実行しないクローラーが見る素のHTMLから本文を抽出し、SPAによる白紙リスクを可視化します。" />
               </li>
               <li>
                 <strong className="text-slate-900">3. 基礎SEO（必須5＋推奨5）と構造化データ：</strong>
-                title・description・canonical・noindex・見出し階層・OGP・JSON-LD構文・sitemap.xml・llms.txt の設置事実を確認します。
+                <RichGlossaryText text="titleタグ・meta description・canonical・noindex・見出し階層・OGP・JSON-LD構文・sitemap.xml・llms.txt の設置事実を確認します。" />
               </li>
             </ul>
           </div>
@@ -295,7 +296,7 @@ export function BotGuideView({
               </li>
               <li>
                 <strong className="text-slate-900">・WAF保護や非HTML応答の扱い：</strong>
-                Cloudflare等で自動取得が制限されたページや4xx/5xx応答は無理に採点せず「未計測」とし、ドメイン単位の robots.txt・llms.txt のみ表示します。
+                <RichGlossaryText text="Cloudflare等のWAFで自動取得が制限されたページや4xx/5xx応答は無理に採点せず「未計測」とし、ドメイン単位の robots.txt・llms.txt のみ表示します。" />
               </li>
             </ul>
           </div>

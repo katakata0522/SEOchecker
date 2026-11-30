@@ -129,7 +129,7 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
     summary:
       'HTMLの <head> 内に書くページ名です。Google検索結果の青い見出しや、ブラウザのタブ名としてそのまま表示されます。',
     whyItMatters:
-      '読者がクリックするか決める最重要ポイントです。「ホーム」だけにせず、ページ固有の内容が伝わる10〜65文字程度が目安です。',
+      '読者がクリックするか決める最重要ポイントです。「ホーム」だけにせず、ページ固有の内容が伝わる10〜65文字（検索結果で省略されにくい目安は30〜60文字）で整えます。',
     patterns: ['titleタグ', '<title>'],
   },
   {
@@ -287,6 +287,78 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
     whyItMatters:
       '運営者情報・著者名・一次体験・HTTPS化などを丁寧に整えることで、読者にも検索エンジンにも信頼されるページになります。',
     patterns: ['E-E-A-T'],
+  },
+  {
+    id: 'crawler',
+    term: 'クローラー（検索ボット）',
+    reading: 'Webページを自動で読みにくる巡回プログラム',
+    category: 'crawler',
+    categoryLabel: 'AI・クローラー',
+    summary:
+      'Google や OpenAI などが世界中のWebサイトを自動で巡回し、HTMLやリンクを読み取るプログラムの総称です。',
+    whyItMatters:
+      '人間のブラウザとは違い、多くのAIクローラーはJavaScriptを動かさず最初のHTMLだけを読むため、HTMLに本文が入っていないと見落とされます。',
+    patterns: ['クローラー', '検索ボット', 'AIボット'],
+  },
+  {
+    id: 'index',
+    term: 'インデックス（検索登録）',
+    reading: '検索エンジンの巨大な索引への登録',
+    category: 'seo',
+    categoryLabel: '検索・SEO',
+    summary:
+      'クローラーが読み取ったページ内容を、Google や Bing の検索データベースに登録することです。本の巻末にある「索引」に載るイメージです。',
+    whyItMatters:
+      'どれだけ良い記事を書いても、noindex などでインデックスされない状態だと検索結果には一切表示されません。',
+    patterns: ['インデックス'],
+  },
+  {
+    id: 'text-ratio',
+    term: 'テキスト比率',
+    reading: 'HTML全体に対する本文テキストの割合',
+    category: 'structure',
+    categoryLabel: 'HTML・技術',
+    summary:
+      'ページのHTMLデータ全体のうち、人間が読める文章テキストが何%を占めているかを示す目安値です。',
+    whyItMatters:
+      '直接のSEO順位要因ではありませんが、極端に低い（1〜2%未満）場合はJavaScript依存で初期HTMLが空っぽ（SPA）になっているサインとして役立ちます。',
+    patterns: ['テキスト比率'],
+  },
+  {
+    id: 'http-status',
+    term: 'HTTPステータスコード',
+    reading: 'サーバーが返す「応答結果の番号」',
+    category: 'structure',
+    categoryLabel: 'HTML・技術',
+    summary:
+      'ページへアクセスしたとき、Webサーバーが最初に返す3桁の番号です。200は正常、301/302は転送、403はアクセス拒否、404はページ未検出を意味します。',
+    whyItMatters:
+      '公開ページは「200」で返るのが基本です。403や404が出ていると検索エンジンやAIボットにページが登録されません。',
+    patterns: ['HTTPステータス', 'HTTP 200', 'HTTP 403', 'HTTP 404', '403 エラー', '404'],
+  },
+  {
+    id: 'redirect',
+    term: 'リダイレクト（自動転送）',
+    reading: '別のURLへ自動で案内する仕組み',
+    category: 'seo',
+    categoryLabel: '検索・SEO',
+    summary:
+      'アクセスされたURLから、別の正しいURLへブラウザやクローラーを自動転送する設定です（例：http:// から https:// への統一）。',
+    whyItMatters:
+      'URL統一には便利ですが、転送が何度も連鎖すると読み込みが遅くなったり、クローラーが途中で追跡をやめる原因になります。',
+    patterns: ['リダイレクト'],
+  },
+  {
+    id: 'html-lang',
+    term: 'lang属性（言語宣言）',
+    reading: 'ページの言語を伝えるHTML設定',
+    category: 'structure',
+    categoryLabel: 'HTML・技術',
+    summary:
+      'HTMLの先頭タグに <html lang="ja"> のように書き、このページが日本語（または英語など）で書かれていることを明示する属性です。',
+    whyItMatters:
+      'スクリーンリーダーの正しい発音やブラウザの自動翻訳誤作動の防止に役立ち、検索エンジンにも言語圏を正確に伝えられます。',
+    patterns: ['lang属性', '言語宣言'],
   },
 ];
 

@@ -41,9 +41,25 @@ import {
   generateJsonLdSnippet,
   generateLlmsTxt,
   generateMetaTagsSnippet,
+  generateSpaFixPrompt,
   recommendGeneratorTab,
   SAMPLE_REPORTS,
 } from './generators.ts';
+import {
+  buildPriorityActions,
+  buildThresholdMetrics,
+  splitAndSortSeoChecks,
+} from './reportVisuals.ts';
+import {
+  buildLiveReinspectShareUrl,
+  buildPdfDocumentTitle,
+  buildShareSummaryText,
+  buildSnapshotShareUrl,
+  buildSocialShareLinks,
+  decodeReportSnapshot,
+  encodeReportSnapshot,
+  extractShareTokenFromHash,
+} from './reportShare.ts';
 
 test('SSRF URL guard accepts public URLs and rejects private, loopback, metadata, and non-HTTP schemes', () => {
   const valid1 = normalizeAndValidateInputUrl('example.com/blog');
@@ -819,16 +835,160 @@ test('glossary definitions are complete and tokenizeTextWithGlossary safely high
   assert.equal(urlTerms[0].termId, 'robots-txt');
   assert.ok(urlSegs[0].text.includes('https://example.com/robots.txt'));
 
-  // Key technical SEO & AI terms match accurately
-  const multiTerms = tokenizeTextWithGlossary('JSON-LD・OGP・noindex・E-E-A-T・AI Overviews・SPA・SSR・WAF・llms.txt');
+  // Key technical SEO & AI terms match accurately (including newly added beginner terms)
+  const multiTerms = tokenizeTextWithGlossary(
+    'JSON-LD・OGP・noindex・E-E-A-T・AI Overviews・SPA・SSR・WAF・llms.txt・クローラー・インデックス・テキスト比率・HTTPステータスコード・リダイレクト・lang属性'
+  );
   const ids = new Set(multiTerms.filter((s) => s.type === 'term').map((s) => s.termId));
-  for (const expected of ['json-ld', 'ogp', 'noindex', 'eeat', 'ai-overviews', 'spa', 'ssr', 'waf', 'llms-txt']) {
+  for (const expected of [
+    'json-ld',
+    'ogp',
+    'noindex',
+    'eeat',
+    'ai-overviews',
+    'spa',
+    'ssr',
+    'waf',
+    'llms-txt',
+    'crawler',
+    'index',
+    'text-ratio',
+    'http-status',
+    'redirect',
+    'html-lang',
+  ]) {
     assert.ok(ids.has(expected), `Expected glossary term ${expected} to be tokenized`);
+  }
+  assert.equal(GLOSSARY_ENTRIES.length, 29);
+  assert.ok(getGlossaryEntry('title-tag')?.whyItMatters.includes('10〜65文字'));
+});
+
+test('generateSpaFixPrompt generates tailored prompts for all 4 stacks and recommendGeneratorTab recommends spa when only SPA issue exists', () => {
+  const spaOnlyReport = {
+    ...SAMPLE_REPORTS.healthy,
+    rawText: {
+      ...SAMPLE_REPORTS.healthy.rawText,
+      mainTextCharCount: 0,
+      suspectedClientOnlySpa: true,
+    },
+  };
+  const rec = recommendGeneratorTab(spaOnlyReport);
+  assert.equal(rec.tab, 'spa');
+  assert.ok(rec.reason.includes('SPA'));
+
+  for (const framework of ['vite-react', 'nextjs', 'astro', 'static-cms'] as const) {
+    const prompt = generateSpaFixPrompt({
+      framework,
+      targetUrl: 'https://demo.example.com/',
+      pageTitle: 'デモページ',
+      mainCharCount: 0,
+    });
+    assert.ok(prompt.includes('https://demo.example.com/'));
+    assert.ok(prompt.includes('0文字'));
+    assert.ok(prompt.includes('SSR') || prompt.includes('静的HTML') || prompt.includes('プリレンダ'));
   }
 });
 
+test('reportVisuals computes accurate 3-zone thresholds, Priority Top 3 actions, and severity-sorted Passed Audits split', () => {
+  // Healthy report: 0 priority actions, all 3 thresholds pass, 0 issues & 10 passed checks
+  const healthyActions = buildPriorityActions(SAMPLE_REPORTS.healthy);
+  assert.equal(healthyActions.length, 0);
 
+  const healthyThresholds = buildThresholdMetrics(SAMPLE_REPORTS.healthy);
+  assert.equal(healthyThresholds.length, 3);
+  for (const t of healthyThresholds) {
+    assert.equal(t.status, 'pass', `Expected pass threshold for ${t.id}`);
+    assert.ok(t.markerPct >= 0 && t.markerPct <= 100);
+    const totalW = t.segments.reduce((acc, s) => acc + s.widthPct, 0);
+    assert.ok(Math.abs(totalW - 100) < 0.2, `Segments must sum to 100% for ${t.id}`);
+  }
 
+  const healthySplit = splitAndSortSeoChecks(SAMPLE_REPORTS.healthy.seoChecks);
+  assert.equal(healthySplit.issues.length, 0);
+  assert.equal(healthySplit.passed.length, 10);
 
+  // Blocked-SPA report: Top 3 high-impact actions (robots AI search block, SPA no-JS text, H1)
+  const issueActions = buildPriorityActions(SAMPLE_REPORTS['blocked-spa']);
+  assert.equal(issueActions.length, 3);
+  assert.deepEqual(
+    issueActions.map((a) => a.rank),
+    [1, 2, 3]
+  );
+  assert.equal(issueActions[0].id, 'robots-ai-search');
+  assert.equal(issueActions[0].generatorTab, 'robots');
+  assert.equal(issueActions[1].id, 'seo-spa');
+  assert.equal(issueActions[1].generatorTab, 'spa');
+  assert.equal(issueActions[2].id, 'seo-h1');
+
+  const issueThresholds = buildThresholdMetrics(SAMPLE_REPORTS['blocked-spa']);
+  const titleT = issueThresholds.find((t) => t.id === 'title')!;
+  const textT = issueThresholds.find((t) => t.id === 'main-text')!;
+  assert.equal(titleT.status, 'warn');
+  assert.ok(titleT.distanceHint.includes('あと1文字で合格'));
+  assert.equal(textT.status, 'fail');
+  assert.equal(textT.value, 0);
+
+  const issueSplit = splitAndSortSeoChecks(SAMPLE_REPORTS['blocked-spa'].seoChecks);
+  assert.equal(issueSplit.issues.length, 8);
+  assert.equal(issueSplit.passed.length, 2);
+  // Fail items must always sort ahead of warn items
+  assert.equal(issueSplit.issues[0].status, 'fail');
+  assert.equal(issueSplit.issues[1].status, 'fail');
+  assert.equal(issueSplit.issues[2].status, 'warn');
+});
+
+test('reportShare builds clean PDF filenames, roundtrips compressed snapshot URLs, and rejects corrupted or unsafe tokens', async () => {
+  // 1. Clean filesystem-safe PDF document title
+  const pdfTitle = buildPdfDocumentTitle(SAMPLE_REPORTS['blocked-spa']);
+  assert.ok(pdfTitle.startsWith('CrawlLens診断レポート_shop-demo.example.jp_'));
+  assert.equal(pdfTitle.includes('/'), false);
+
+  // 2. Roundtrip encode/decode on both sample reports
+  for (const key of ['healthy', 'blocked-spa'] as const) {
+    const sample = SAMPLE_REPORTS[key];
+    const { token } = await encodeReportSnapshot(sample);
+    assert.ok(token.startsWith('z.') || token.startsWith('j.'));
+
+    const { url } = await buildSnapshotShareUrl('https://crawllens.app/?old=1#prev', sample);
+    assert.ok(url.startsWith('https://crawllens.app/#share='));
+
+    const extracted = extractShareTokenFromHash(`#share=${token}`);
+    assert.equal(extracted, token);
+
+    const decoded = await decodeReportSnapshot(`#share=${token}`);
+    assert.ok(decoded, `Expected snapshot to decode for ${key}`);
+    assert.equal(decoded!.finalUrl, sample.finalUrl);
+    assert.equal(decoded!.seoChecks.length, sample.seoChecks.length);
+    assert.equal(decoded!.robots.bots.length, sample.robots.bots.length);
+    assert.equal(decoded!.seoSummary.criticalPass, sample.seoSummary.criticalPass);
+  }
+
+  // 3. Reject corrupted, missing, unknown prefix, and non-HTTP finalUrl tokens
+  assert.equal(extractShareTokenFromHash('#other=123'), null);
+  assert.equal(await decodeReportSnapshot(''), null);
+  assert.equal(await decodeReportSnapshot('#share=z.not-valid-deflate-!!!'), null);
+  assert.equal(await decodeReportSnapshot('#share=x.unknownprefix'), null);
+
+  const evilReport = {
+    ...SAMPLE_REPORTS.healthy,
+    finalUrl: 'javascript:alert(1)',
+  };
+  const evilEncoded = await encodeReportSnapshot(evilReport);
+  assert.equal(await decodeReportSnapshot(evilEncoded.token), null);
+
+  // 4. Live re-inspect URL, summary text, and social/email links
+  const liveUrl = buildLiveReinspectShareUrl('https://crawllens.app/#share=abc', 'https://example.com/a?b=1');
+  assert.equal(liveUrl, 'https://crawllens.app/?url=https%3A%2F%2Fexample.com%2Fa%3Fb%3D1');
+
+  const summary = buildShareSummaryText(SAMPLE_REPORTS['blocked-spa'], liveUrl);
+  assert.ok(summary.includes('【CrawlLens 技術診断結果】'));
+  assert.ok(summary.includes('https://shop-demo.example.jp/products/desk'));
+  assert.ok(summary.includes(liveUrl));
+
+  const links = buildSocialShareLinks(SAMPLE_REPORTS['blocked-spa'], liveUrl);
+  assert.ok(links.xUrl.startsWith('https://x.com/intent/tweet?'));
+  assert.ok(links.lineUrl.startsWith('https://social-plugins.line.me/lineit/share?'));
+  assert.ok(links.mailtoUrl.startsWith('mailto:?subject='));
+});
 
 

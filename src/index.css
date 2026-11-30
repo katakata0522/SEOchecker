@@ -55,31 +55,80 @@
   }
 }
 
+.print-only {
+  display: none;
+}
+
 @media print {
   @page {
-    margin: 12mm;
+    size: A4 portrait;
+    margin: 12mm 11mm;
+  }
+
+  *, *::before, *::after {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 
   html, body {
     background-color: #FFFFFF !important;
-    -webkit-print-color-adjust: exact !important;
-    print-color-adjust: exact !important;
+    color: #0F172A !important;
   }
 
   .print-hidden {
     display: none !important;
   }
 
+  .print-only {
+    display: block !important;
+  }
+
   .print-main-reset {
     padding-left: 0 !important;
     padding-right: 0 !important;
     padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    margin-left: 0 !important;
+    margin-right: 0 !important;
     max-width: 100% !important;
   }
 
   section {
     box-shadow: none !important;
-    break-inside: avoid-page;
+    border-color: #CBD5E1 !important;
+    break-inside: auto !important;
+    page-break-inside: auto !important;
+  }
+
+  .print-avoid-break {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .print-keep-with-next {
+    break-after: avoid !important;
+    page-break-after: avoid !important;
+  }
+
+  .print-stack {
+    grid-template-columns: 1fr !important;
+  }
+
+  .print-grid-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  }
+
+  .print-page-break-before {
+    break-before: page;
+    page-break-before: always;
+  }
+
+  pre {
+    max-height: none !important;
+    overflow: visible !important;
+    white-space: pre-wrap !important;
+    word-break: break-word !important;
   }
 }
+
 
