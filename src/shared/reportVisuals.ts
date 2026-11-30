@@ -95,8 +95,8 @@ export function buildThresholdMetrics(report: InspectionReport): ThresholdMetric
     ],
   };
 
-  // 2. meta description length: 0 (warn) | 1..49 (warn) | 50..170 (pass, ideal 60..160) | 171..200+ (warn)
-  const descMax = 200;
+  // 2. meta description length: 0 (warn) | 1..49 (warn) | 50..170 (pass, ideal 60..160) | 171..240+ (warn)
+  const descMax = 240;
   const descStatus: CheckSeverity =
     descLen >= 50 && descLen <= 170 ? 'pass' : 'warn';
   const descDistanceHint =
@@ -110,7 +110,7 @@ export function buildThresholdMetrics(report: InspectionReport): ThresholdMetric
 
   const descMetric: ThresholdMetricModel = {
     id: 'description',
-    label: '紹介文（description）文字数',
+    label: '紹介文（desc）文字数',
     termId: 'meta-description',
     value: descLen,
     unit: '文字',
@@ -119,15 +119,15 @@ export function buildThresholdMetrics(report: InspectionReport): ThresholdMetric
     idealRangeLabel: '合格 50〜170文字（推奨 60〜160）',
     distanceHint: descDistanceHint,
     segments: [
-      { tone: 'amber', widthPct: 25, label: '短め・未設定（0〜49）' },
-      { tone: 'emerald', widthPct: 60, label: '適正（50〜170）' },
-      { tone: 'amber', widthPct: 15, label: '長め（171〜）' },
+      { tone: 'amber', widthPct: 20.8, label: '短め・未設定（0〜49）' },
+      { tone: 'emerald', widthPct: 50, label: '適正（50〜170）' },
+      { tone: 'amber', widthPct: 29.2, label: '長め（171〜）' },
     ],
     axisTicks: [
       { pct: 0, label: '0' },
-      { pct: 25, label: '50' },
-      { pct: 85, label: '170' },
-      { pct: 100, label: '200+' },
+      { pct: 20.8, label: '50' },
+      { pct: 70.8, label: '170' },
+      { pct: 100, label: '240+' },
     ],
   };
 
@@ -146,7 +146,7 @@ export function buildThresholdMetrics(report: InspectionReport): ThresholdMetric
 
   const textMetric: ThresholdMetricModel = {
     id: 'main-text',
-    label: '初期HTMLメイン本文（JSなし）',
+    label: '初期HTML本文（JSなし）',
     termId: 'ssr',
     value: mainChars,
     unit: '文字',

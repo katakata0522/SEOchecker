@@ -989,6 +989,29 @@ test('reportShare builds clean PDF filenames, roundtrips compressed snapshot URL
   assert.ok(links.xUrl.startsWith('https://x.com/intent/tweet?'));
   assert.ok(links.lineUrl.startsWith('https://social-plugins.line.me/lineit/share?'));
   assert.ok(links.mailtoUrl.startsWith('mailto:?subject='));
+
+  // 5. Markdown export parity: bot statuses (許可 / 許可（記載なし） / 拒否), mainContentCharCount, and offline manual label
+  const blockedMd = generateInspectionMarkdown(SAMPLE_REPORTS['blocked-spa']);
+  assert.ok(blockedMd.includes('初期HTMLメイン本文**: 0文字（ページ全体 32文字）'));
+  assert.ok(blockedMd.includes('| 拒否 |'));
+  assert.ok(blockedMd.includes('| 許可 |'));
+  assert.ok(blockedMd.includes('[確認推奨]'));
+
+  const manualWithUnspecifiedBot = {
+    ...SAMPLE_REPORTS.healthy,
+    isManual: true,
+    robots: {
+      ...SAMPLE_REPORTS.healthy.robots,
+      bots: SAMPLE_REPORTS.healthy.robots.bots.map((b, i) =>
+        i === 0 ? { ...b, status: 'unspecified' as const, matchedRule: null } : b
+      ),
+    },
+  };
+  const manualMd = generateInspectionMarkdown(manualWithUnspecifiedBot);
+  assert.ok(manualMd.includes('コード貼り付け検証（オフライン解析）'));
+  assert.equal(manualMd.includes('HTTPステータス:'), false);
+  assert.ok(manualMd.includes('| 許可（記載なし） |'));
 });
+
 
 

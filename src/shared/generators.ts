@@ -437,14 +437,22 @@ export function generateJsonLdSnippet(config: JsonLdGeneratorConfig): string {
 }
 
 export function generateInspectionMarkdown(report: InspectionReport): string {
-  const statusIcon = (s: string) => {
-    if (s === 'pass' || s === 'allowed') return 'OK';
-    if (s === 'warn' || s === 'unspecified') return '確認';
-    if (s === 'fail' || s === 'blocked') return '要対応';
+  const seoStatusLabel = (s: string) => {
+    if (s === 'pass') return 'OK';
+    if (s === 'warn') return '確認推奨';
+    if (s === 'fail') return '要対応';
     return '情報';
   };
+  const botStatusLabel = (s: string) => {
+    if (s === 'allowed') return '許可';
+    if (s === 'unspecified') return '許可（記載なし）';
+    if (s === 'blocked') return '拒否';
+    return '情報';
+  };
+  const escapePipe = (val: string) => val.replace(/\|/g, '\\|');
 
   const summary = buildPlainSummary(report);
+  const mainChars = report.rawText.mainContentCharCount ?? report.rawText.visibleCharCount;
 
   const lines: string[] = [
     `# SEO・AIクローラー技術診断レポート`,
@@ -453,7 +461,9 @@ export function generateInspectionMarkdown(report: InspectionReport): string {
     '',
     `- **対象URL**: ${report.finalUrl}`,
     `- **診断日時**: ${new Date(report.inspectedAt).toLocaleString('ja-JP')}`,
-    `- **HTTPステータス**: ${report.httpStatus}（応答時間 ${report.responseTimeMs}ms / リダイレクト ${report.redirectCount}回）`,
+    report.isManual
+      ? `- **解析方式**: コード貼り付け検証（オフライン解析）`
+      : `- **HTTPステータス**: ${report.httpStatus}（応答時間 ${report.responseTimeMs}ms / リダイレクト ${report.redirectCount}回）`,
   ];
 
   if (report.htmlUnavailable || report.wafBlocked) {
@@ -463,7 +473,7 @@ export function generateInspectionMarkdown(report: InspectionReport): string {
       `- **必須の基本項目**: ${report.seoSummary.criticalPass} / ${report.seoSummary.criticalTotal} クリア（要確認・要対応 ${report.seoSummary.criticalIssues}件）`,
       `- **推奨・加点項目**: ${report.seoSummary.recommendedPass} / ${report.seoSummary.recommendedTotal} クリア（ヒント ${report.seoSummary.recommendedHints}件）`,
       `- **構造化データ（JSON-LD）**: ${report.jsonLd.validCount}件（${report.jsonLd.detectedTypes.join(', ') || '未検出'}）`,
-      `- **初期HTML本文テキスト量**: ${report.rawText.visibleCharCount.toLocaleString('ja-JP')}文字`
+      `- **初期HTMLメイン本文**: ${mainChars.toLocaleString('ja-JP')}文字（ページ全体 ${report.rawText.visibleCharCount.toLocaleString('ja-JP')}文字）`
     );
   }
 
@@ -481,20 +491,20 @@ export function generateInspectionMarkdown(report: InspectionReport): string {
 
   for (const bot of report.robots.bots) {
     lines.push(
-      `| ${bot.name} | \`${bot.userAgent}\` | ${bot.roleLabel} | ${statusIcon(bot.status)} | ${bot.matchedRule ?? '記載なし（既定許可）'} |`
+      `| ${escapePipe(bot.name)} | \`${escapePipe(bot.userAgent)}\` | ${escapePipe(bot.roleLabel)} | ${botStatusLabel(bot.status)} | ${escapePipe(bot.matchedRule ?? '記載なし（既定許可）')} |`
     );
   }
 
   if (!report.htmlUnavailable && !report.wafBlocked) {
     lines.push('', '## 2. 必須の基本チェック（5項目）', '');
     for (const item of report.seoChecks.filter((c) => c.priority === 'critical')) {
-      lines.push(`- **[${statusIcon(item.status)}] ${item.label}**: ${item.observed}`);
+      lines.push(`- **[${seoStatusLabel(item.status)}] ${item.label}**: ${item.observed}`);
       lines.push(`  - ${item.guidance}`);
     }
 
     lines.push('', '## 3. 推奨・加点チェック（5項目）', '');
     for (const item of report.seoChecks.filter((c) => c.priority === 'recommended')) {
-      lines.push(`- **[${statusIcon(item.status)}] ${item.label}**: ${item.observed}`);
+      lines.push(`- **[${seoStatusLabel(item.status)}] ${item.label}**: ${item.observed}`);
       lines.push(`  - ${item.guidance}`);
     }
   }

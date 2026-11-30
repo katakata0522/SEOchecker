@@ -254,10 +254,20 @@ export default function App() {
   const pendingReportAnchorRef = useRef<string | null>(null);
   const openedBotFromReportRef = useRef(false);
 
-  const clearShareHash = () => {
+  const clearUrlAndShareParams = () => {
     try {
-      if (window.location.hash.startsWith('#share=')) {
-        const cleanHref = `${window.location.pathname}${window.location.search}`;
+      const nextUrl = new URL(window.location.href);
+      let changed = false;
+      if (nextUrl.searchParams.has('url')) {
+        nextUrl.searchParams.delete('url');
+        changed = true;
+      }
+      if (nextUrl.hash.startsWith('#share=')) {
+        nextUrl.hash = '';
+        changed = true;
+      }
+      if (changed) {
+        const cleanHref = `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}`;
         window.history.replaceState(window.history.state, '', cleanHref);
       }
     } catch {
@@ -478,7 +488,7 @@ export default function App() {
 
       setActiveReport(data.report);
       setIsSharedSnapshot(false);
-      clearShareHash();
+      clearUrlAndShareParams();
       setMobileSearchExpanded(false);
       setGeneratorSeedReport(data.report);
       setHistory((prev) => {
@@ -542,7 +552,7 @@ export default function App() {
 
       setActiveReport(data.report);
       setIsSharedSnapshot(false);
-      clearShareHash();
+      clearUrlAndShareParams();
       setMobileSearchExpanded(false);
       setGeneratorSeedReport(data.report);
       setHistory((prev) => {
@@ -568,6 +578,9 @@ export default function App() {
       if (!token) return false;
       const decoded = await decodeReportSnapshot(token);
       if (!decoded) {
+        setActiveReport(null);
+        setIsSharedSnapshot(false);
+        setSection('inspector');
         setErrorMessage(
           '共有された診断結果リンクを読み込めませんでした。URLが途中で切れている可能性があります。元のURLを入力して再診断してください。'
         );
@@ -600,6 +613,8 @@ export default function App() {
             setInputMode('url');
             setSection('inspector');
             void runLiveInspection(check.normalizedUrl);
+          } else {
+            setErrorMessage(check.error ?? '共有リンクに含まれるURLが無効です。');
           }
         }
       })();
@@ -626,7 +641,7 @@ export default function App() {
     setUrlInput(sample.finalUrl);
     setActiveReport(sample);
     setIsSharedSnapshot(false);
-    clearShareHash();
+    clearUrlAndShareParams();
     setMobileSearchExpanded(false);
     setGeneratorSeedReport(sample);
     setSection('inspector');
@@ -638,7 +653,7 @@ export default function App() {
     setIsLoading(false);
     setActiveReport(null);
     setIsSharedSnapshot(false);
-    clearShareHash();
+    clearUrlAndShareParams();
     setMobileSearchExpanded(false);
     setErrorMessage(null);
     setUrlInput('');
@@ -670,7 +685,7 @@ export default function App() {
     }
     setActiveReport(report);
     setIsSharedSnapshot(false);
-    clearShareHash();
+    clearUrlAndShareParams();
     setMobileSearchExpanded(false);
     setGeneratorSeedReport(report);
     setSection('inspector');
@@ -823,7 +838,7 @@ export default function App() {
   );
 
   return (
-    <div className="flex min-h-screen bg-[#F6F8FB] text-[#0F172A]">
+    <div className="print-shell-reset flex min-h-screen bg-[#F6F8FB] text-[#0F172A]">
       {/* Desktop Fixed Sidebar */}
       <aside className="print-hidden hidden w-60 shrink-0 border-r border-slate-200/80 bg-white lg:fixed lg:inset-y-0 lg:left-0 lg:block">
         {renderSidebarContent()}
@@ -1241,16 +1256,6 @@ export default function App() {
                   </form>
                 )}
 
-                {errorMessage && (
-                  <div
-                    role="alert"
-                    className="mt-3 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs leading-relaxed text-red-800"
-                  >
-                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden="true" />
-                    <span>{errorMessage}</span>
-                  </div>
-                )}
-
                 {/* Quick Live Tests & Sample Report Shortcuts (Landing only — hidden when viewing a report for clean client presentation) */}
                 {!isCompactSearchBar && (
                   <div className="mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-slate-100 pt-4 text-xs text-slate-600">
@@ -1300,6 +1305,16 @@ export default function App() {
                   </div>
                 )}
                 </div>
+
+                {errorMessage && (
+                  <div
+                    role="alert"
+                    className="mt-3 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs leading-relaxed text-red-800"
+                  >
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden="true" />
+                    <span>{errorMessage}</span>
+                  </div>
+                )}
               </section>
 
               {/* Loading Skeleton (Geometry-matched to Report Card) */}

@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import {
   AlertTriangle,
   ArrowRight,
@@ -260,11 +261,61 @@ function SeoCheckRow({
         ? 'bg-amber-50/25 hover:bg-amber-50/40'
         : 'hover:bg-slate-50/50';
 
+  const detailedRowBody = (
+    <>
+      <div className="md:col-span-4 print:col-span-4">
+        <div className="flex items-start gap-3">
+          <div className="mt-0.5 w-[82px] shrink-0">
+            <StatusLabel status={item.status} />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[14px] font-semibold leading-snug text-slate-900">
+              <SeoCheckLabel item={item} />
+            </div>
+            {plainHint && (
+              <div className="mt-0.5 text-xs text-slate-500">{plainHint}</div>
+            )}
+            {showPriorityMeta && (
+              <div className="mt-0.5 text-[11.5px] font-medium text-slate-500">
+                {item.priority === 'critical' ? '必須の基本項目' : '推奨・加点項目'}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+      <div className="md:col-span-4 print:col-span-4 text-[13.5px] leading-[1.7] text-slate-800 break-words">
+        <span className="text-xs font-medium text-slate-400 md:hidden print:hidden">実測値：</span>
+        <RichGlossaryText text={item.observed} />
+      </div>
+      <div className="md:col-span-4 print:col-span-4 space-y-1.5 text-[13.5px] leading-[1.7] text-slate-600">
+        <div>
+          <RichGlossaryText text={item.guidance} />
+        </div>
+        <button
+          type="button"
+          onClick={() => onToggleRationale(item.id)}
+          aria-expanded={isRationaleOpen}
+          aria-controls={panelId}
+          aria-label={`${item.label}の診断の根拠を${isRationaleOpen ? '閉じる' : '見る'}`}
+          className="print-hidden inline-flex items-center gap-1 text-xs font-semibold text-[#1D4ED8] hover:underline"
+        >
+          <BookOpen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          {isRationaleOpen ? '診断の根拠を閉じる' : '診断の根拠を見る'}
+          {isRationaleOpen ? (
+            <ChevronUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          ) : (
+            <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          )}
+        </button>
+      </div>
+    </>
+  );
+
   if (viewMode === 'simple') {
     return (
       <div className="print-avoid-break">
         <div
-          className={`flex flex-col gap-2 px-5 py-3.5 transition-colors sm:px-6 md:flex-row md:items-center md:justify-between md:gap-4 ${accentClasses}`}
+          className={`print-hidden flex flex-col gap-2 px-5 py-3.5 transition-colors sm:px-6 md:flex-row md:items-center md:justify-between md:gap-4 ${accentClasses}`}
         >
           <div className="flex min-w-0 flex-1 items-start gap-3 md:items-center">
             <div className="mt-0.5 w-[80px] shrink-0 md:mt-0">
@@ -304,8 +355,15 @@ function SeoCheckRow({
           </button>
         </div>
 
+        {/* Pure-CSS detailed print layout so Ctrl+P / PDF pagination never shifts height mid-print */}
+        <div
+          className={`hidden print:grid print:grid-cols-12 print:items-start print:gap-5 px-6 py-4 ${accentClasses}`}
+        >
+          {detailedRowBody}
+        </div>
+
         {isRationaleOpen && (
-          <div>
+          <div className="print-hidden">
             <div className="border-t border-slate-200/70 bg-white px-5 py-3 text-[13px] leading-[1.7] text-slate-700 sm:px-6">
               {plainHint && (
                 <div className="text-xs text-slate-500">チェック内容：{plainHint}</div>
@@ -325,53 +383,9 @@ function SeoCheckRow({
   return (
     <div className="print-avoid-break">
       <div
-        className={`grid grid-cols-1 gap-2.5 px-5 py-4.5 transition-colors sm:px-6 md:grid-cols-12 md:items-start md:gap-5 ${accentClasses}`}
+        className={`grid grid-cols-1 gap-2.5 px-5 py-4.5 transition-colors sm:px-6 md:grid-cols-12 md:items-start md:gap-5 print:grid-cols-12 print:items-start print:gap-5 ${accentClasses}`}
       >
-        <div className="md:col-span-4">
-          <div className="flex items-start gap-3">
-            <div className="mt-0.5 w-[82px] shrink-0">
-              <StatusLabel status={item.status} />
-            </div>
-            <div className="min-w-0">
-              <div className="text-[14px] font-semibold leading-snug text-slate-900">
-                <SeoCheckLabel item={item} />
-              </div>
-              {plainHint && (
-                <div className="mt-0.5 text-xs text-slate-500">{plainHint}</div>
-              )}
-              {showPriorityMeta && (
-                <div className="mt-0.5 text-[11.5px] font-medium text-slate-500">
-                  {item.priority === 'critical' ? '必須の基本項目' : '推奨・加点項目'}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-        <div className="md:col-span-4 text-[13.5px] leading-[1.7] text-slate-800 break-words">
-          <span className="text-xs font-medium text-slate-400 md:hidden">実測値：</span>
-          <RichGlossaryText text={item.observed} />
-        </div>
-        <div className="md:col-span-4 space-y-1.5 text-[13.5px] leading-[1.7] text-slate-600">
-          <div>
-            <RichGlossaryText text={item.guidance} />
-          </div>
-          <button
-            type="button"
-            onClick={() => onToggleRationale(item.id)}
-            aria-expanded={isRationaleOpen}
-            aria-controls={panelId}
-            aria-label={`${item.label}の診断の根拠を${isRationaleOpen ? '閉じる' : '見る'}`}
-            className="print-hidden inline-flex items-center gap-1 text-xs font-semibold text-[#1D4ED8] hover:underline"
-          >
-            <BookOpen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            {isRationaleOpen ? '診断の根拠を閉じる' : '診断の根拠を見る'}
-            {isRationaleOpen ? (
-              <ChevronUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            ) : (
-              <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            )}
-          </button>
-        </div>
+        {detailedRowBody}
       </div>
 
       {isRationaleOpen && <SeoRationaleInlinePanel check={item} panelId={panelId} />}
@@ -433,7 +447,11 @@ export function InspectionReportView({
         originalTitleRef.current = document.title;
       }
       document.title = buildPdfDocumentTitle(report);
-      setIsPrintMode(true);
+      try {
+        flushSync(() => setIsPrintMode(true));
+      } catch {
+        setIsPrintMode(true);
+      }
     };
     const onAfterPrint = () => {
       restoreAfterPrint();
@@ -558,14 +576,18 @@ export function InspectionReportView({
     }, 2400);
   };
 
-  const handleCopyMarkdown = async () => {
+  const handleCopyMarkdown = async (): Promise<boolean> => {
     const md = generateInspectionMarkdown(report);
-    if (await copyTextToClipboard(md)) flashCopied('Markdownをコピー済');
+    const ok = await copyTextToClipboard(md);
+    if (ok) flashCopied('Markdownをコピー済');
+    return ok;
   };
 
-  const handleCopyHandoffMemo = async () => {
+  const handleCopyHandoffMemo = async (): Promise<boolean> => {
     const memo = generateHandoffMemo(report);
-    if (await copyTextToClipboard(memo)) flashCopied('依頼メモをコピー済');
+    const ok = await copyTextToClipboard(memo);
+    if (ok) flashCopied('依頼メモをコピー済');
+    return ok;
   };
 
   const handleDownloadMarkdown = () => {
@@ -673,7 +695,7 @@ export function InspectionReportView({
   ];
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-8 print-compact-space">
       {/* Formal Print / PDF Cover Header (Visible only in @media print) */}
       <div className="print-only print-avoid-break rounded-lg border border-slate-300 bg-slate-50 px-5 py-4">
         <div className="flex items-start justify-between gap-4 border-b border-slate-300 pb-3">
@@ -1349,14 +1371,14 @@ export function InspectionReportView({
         </div>
 
         {report.robots.summary.hasAccidentalAiSearchBlock && (
-          <div className="border-b border-amber-200 bg-amber-50/80 px-6 py-4 text-[13.5px] leading-[1.75] text-amber-950">
+          <div className="print-avoid-break border-b border-amber-200 bg-amber-50/80 px-6 py-4 text-[13.5px] leading-[1.75] text-amber-950">
             <strong className="font-semibold">AI検索・引用ボットが拒否されています：</strong>
             ChatGPT検索（OAI-SearchBot）やPerplexityBotなど、検索結果に出典リンクを載せるためのボットがブロック対象です。「AI学習だけ拒否して、AI検索は許可する」構成にしたい場合は、修正コード生成から専用テンプレートを作成できます。
           </div>
         )}
 
         {!report.robots.found && (
-          <div className="border-b border-slate-200/80 bg-slate-50 px-6 py-3.5 text-[13.5px] leading-relaxed text-slate-600">
+          <div className="print-avoid-break border-b border-slate-200/80 bg-slate-50 px-6 py-3.5 text-[13.5px] leading-relaxed text-slate-600">
             <RichGlossaryText
               text={
                 report.robots.error ??
@@ -1440,14 +1462,17 @@ export function InspectionReportView({
         id="section-seo"
         className="scroll-mt-20 overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
       >
-        <div className="flex flex-col gap-3.5 border-b border-slate-200/80 px-5 py-5 sm:px-6">
+        <div className="print-keep-with-next flex flex-col gap-3.5 border-b border-slate-200/80 px-5 py-5 sm:px-6">
           <div>
             <h2 className="text-[17px] font-bold leading-snug text-slate-900">
               2. 基礎SEO・HTML構造チェック
               <span className="whitespace-nowrap">（必須5項目 ＋ 推奨5項目）</span>
             </h2>
-            <p className="mt-1 text-[13.5px] leading-relaxed text-slate-600">
+            <p className="print-hidden mt-1 text-[13.5px] leading-relaxed text-slate-600">
               要対応・確認推奨の項目を優先順に表示し、合格項目は下部に折りたたんでいます。各項目から見直しヒントやGoogle公式ドキュメント・検索品質評価ガイドラインの根拠をその場で開けます。
+            </p>
+            <p className="print-only mt-1 text-[13px] leading-relaxed text-slate-600">
+              要対応・確認推奨・合格の全{report.seoChecks.length}項目について、いまの設定値と見直しのヒントを一覧表示しています。
             </p>
           </div>
 
@@ -1597,14 +1622,16 @@ export function InspectionReportView({
           </div>
         ) : (
           <div>
-            {/* Column Header shown in Detailed Mode */}
-            {effectiveSeoViewMode === 'detailed' && (
-              <div className="print-keep-with-next hidden border-b border-slate-200/80 bg-slate-50/70 px-6 py-2.5 text-xs font-semibold text-slate-500 md:grid md:grid-cols-12 md:gap-5">
-                <div className="md:col-span-4">判定 / チェック項目</div>
-                <div className="md:col-span-4">いまの設定値</div>
-                <div className="md:col-span-4">見直しのヒント</div>
-              </div>
-            )}
+            {/* Column Header shown in Detailed Mode (and always in @media print via pure CSS) */}
+            <div
+              className={`print-keep-with-next hidden border-b border-slate-200/80 bg-slate-50/70 px-6 py-2.5 text-xs font-semibold text-slate-500 print:grid print:grid-cols-12 print:gap-5 ${
+                effectiveSeoViewMode === 'detailed' ? 'md:grid md:grid-cols-12 md:gap-5' : ''
+              }`}
+            >
+              <div className="md:col-span-4 print:col-span-4">判定 / チェック項目</div>
+              <div className="md:col-span-4 print:col-span-4">いまの設定値</div>
+              <div className="md:col-span-4 print:col-span-4">見直しのヒント</div>
+            </div>
 
             {/* Actionable Issues First (Sorted Fail -> Warn, Critical -> Recommended) */}
             {activeSeoIssues.length > 0 ? (
@@ -1661,20 +1688,24 @@ export function InspectionReportView({
                   </span>
                 </button>
 
-                {effectiveShowPassedChecks && (
-                  <div className="divide-y divide-slate-100 border-t border-slate-100">
-                    {passedSeoChecks.map((item) => (
-                      <SeoCheckRow
-                        key={item.id}
-                        item={item}
-                        viewMode={effectiveSeoViewMode}
-                        showPriorityMeta={true}
-                        isRationaleOpen={expandedRationaleIds.includes(item.id)}
-                        onToggleRationale={toggleRationale}
-                      />
-                    ))}
-                  </div>
-                )}
+                <div
+                  className={
+                    effectiveShowPassedChecks
+                      ? 'divide-y divide-slate-100 border-t border-slate-100'
+                      : 'hidden print:block divide-y divide-slate-100 border-t border-slate-100'
+                  }
+                >
+                  {passedSeoChecks.map((item) => (
+                    <SeoCheckRow
+                      key={item.id}
+                      item={item}
+                      viewMode={effectiveSeoViewMode}
+                      showPriorityMeta={true}
+                      isRationaleOpen={expandedRationaleIds.includes(item.id)}
+                      onToggleRationale={toggleRationale}
+                    />
+                  ))}
+                </div>
               </div>
             )}
           </div>
@@ -1810,7 +1841,7 @@ export function InspectionReportView({
               )}
 
               {report.rawText.suspectedClientOnlySpa && report.rawText.spaReason && (
-                <div className="space-y-2.5 rounded-lg border border-red-200 bg-red-50 px-4 py-3.5 text-[13px] leading-[1.75] text-red-800">
+                <div className="print-avoid-break space-y-2.5 rounded-lg border border-red-200 bg-red-50 px-4 py-3.5 text-[13px] leading-[1.75] text-red-800">
                   <div>
                     <strong className="font-semibold">
                       JavaScript依存（<TermTooltip termId="spa">SPA</TermTooltip>）の可能性：
@@ -1831,11 +1862,11 @@ export function InspectionReportView({
                 </div>
               )}
 
-              <div className="flex flex-1 flex-col">
-                <div className="mb-2 text-xs font-semibold text-slate-600">
+              <div className="print-avoid-break flex flex-1 flex-col">
+                <div className="print-keep-with-next mb-2 text-xs font-semibold text-slate-600">
                   初期HTMLから抽出された文章の抜粋（先頭900文字）
                 </div>
-                <pre className="min-h-[190px] max-h-72 flex-1 overflow-auto whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50/80 p-4 font-sans text-[13px] leading-[1.8] text-slate-700">
+                <pre className="min-h-[190px] print:min-h-0 max-h-72 flex-1 overflow-auto whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50/80 p-4 font-sans text-[13px] leading-[1.8] text-slate-700">
                   {report.rawText.excerpt || '（初期HTML内に読み取り可能なテキストが見つかりませんでした）'}
                 </pre>
               </div>
@@ -1848,7 +1879,7 @@ export function InspectionReportView({
           id="section-structured"
           className="scroll-mt-20 flex flex-col overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
         >
-          <div className="border-b border-slate-200/80 px-6 py-5">
+          <div className="print-keep-with-next border-b border-slate-200/80 px-6 py-5">
             <h2 className="text-[17px] font-bold text-slate-900">
               4. 構造化データ（<TermTooltip termId="json-ld">JSON-LD</TermTooltip>）と{' '}
               <TermTooltip termId="llms-txt">llms.txt</TermTooltip>
@@ -1860,7 +1891,7 @@ export function InspectionReportView({
 
           <div className="flex-1 divide-y divide-slate-100">
             {/* JSON-LD block */}
-            <div className="p-6 space-y-3.5">
+            <div className="print-avoid-break p-6 space-y-3.5">
               <div className="flex items-center justify-between">
                 <span className="inline-flex items-center gap-2 text-[14.5px] font-semibold text-slate-900">
                   <FileCode2 className="h-4 w-4 text-slate-500" aria-hidden="true" />
@@ -1917,7 +1948,7 @@ export function InspectionReportView({
             </div>
 
             {/* llms.txt block (always checked independently per domain) */}
-            <div className="p-6 space-y-3">
+            <div className="print-avoid-break p-6 space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-[14.5px] font-semibold text-slate-900">
                   <TermTooltip termId="llms-txt">llms.txt</TermTooltip>（任意の新興規格）

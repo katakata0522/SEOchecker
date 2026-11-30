@@ -94,9 +94,9 @@ export function SearchSocialPreview({ report }: SearchSocialPreviewProps) {
   return (
     <section
       id="section-preview"
-      className="scroll-mt-20 overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+      className="print-avoid-break scroll-mt-20 overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
     >
-      <div className="border-b border-slate-200/80 px-6 py-4.5">
+      <div className="print-keep-with-next border-b border-slate-200/80 px-6 py-4.5">
         <h2 className="text-[16.5px] font-bold text-slate-900">
           検索結果・SNS共有での見え方プレビュー
         </h2>
@@ -108,13 +108,13 @@ export function SearchSocialPreview({ report }: SearchSocialPreviewProps) {
         </p>
       </div>
 
-      <div className="grid grid-cols-1 divide-y divide-slate-200/80 lg:grid-cols-2 lg:divide-x lg:divide-y-0">
+      <div className="print-grid-2 grid grid-cols-1 divide-y divide-slate-200/80 lg:grid-cols-2 lg:divide-x lg:divide-y-0 print:divide-x print:divide-y-0">
         {/* Left: Google Search Snippet Preview */}
         <div className="p-6 flex flex-col justify-between gap-4">
           <div>
-            <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
-              <span className="font-semibold text-slate-700">Google検索での表示イメージ</span>
-              <span className="font-mono tabular-nums">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-xs text-slate-500 print:text-[11px]">
+              <span className="whitespace-nowrap font-semibold text-slate-700">Google検索での表示イメージ</span>
+              <span className="whitespace-nowrap font-mono tabular-nums">
                 title {report.meta.titleLength}文字 · desc {report.meta.descriptionLength}文字
               </span>
             </div>

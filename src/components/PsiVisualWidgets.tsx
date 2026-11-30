@@ -196,7 +196,9 @@ export function CircularGaugeKpi({
       <div className="mt-2.5 text-[13px] font-semibold text-slate-800 group-hover:text-[#1D4ED8] transition-colors">
         {label}
       </div>
-      <div className="mt-0.5 text-[11.5px] leading-snug text-slate-500">{subLabel}</div>
+      <div className="mt-0.5 text-[11.5px] print:text-[10.5px] leading-snug text-slate-500 text-balance">
+        {subLabel}
+      </div>
     </a>
   );
 }
@@ -232,9 +234,9 @@ export function ThresholdRangeBar({
   return (
     <div className={compact ? 'space-y-1.5' : 'space-y-2'}>
       <div className="flex items-baseline justify-between gap-2">
-        <div className="inline-flex items-center gap-1.5 min-w-0 text-[12.5px] font-semibold text-slate-800">
+        <div className="inline-flex items-center gap-1.5 min-w-0 text-[12.5px] print:text-[11.5px] font-semibold leading-snug text-slate-800">
           <PsiStatusShape status={metric.status} size={10} />
-          <span className="truncate">
+          <span className="leading-snug">
             {metric.termId ? (
               <TermTooltip termId={metric.termId}>{metric.label}</TermTooltip>
             ) : (
