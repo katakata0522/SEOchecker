@@ -1,0 +1,228 @@
+import { useEffect, useState } from 'react';
+import { Globe, ImageOff } from 'lucide-react';
+import type { InspectionReport } from '../shared/types';
+import { safeExternalHref } from '../shared/urlSecurity';
+
+interface SearchSocialPreviewProps {
+  report: InspectionReport;
+}
+
+function formatGoogleBreadcrumb(finalUrl: string): { host: string; trail: string } {
+  try {
+    const u = new URL(finalUrl);
+    const segments = u.pathname
+      .split('/')
+      .filter(Boolean)
+      .slice(0, 3);
+    return {
+      host: u.hostname,
+      trail: segments.length > 0 ? `${u.hostname} › ${segments.join(' › ')}` : u.hostname,
+    };
+  } catch {
+    return { host: finalUrl, trail: finalUrl };
+  }
+}
+
+function isPlaceholderImageHost(rawUrl: string): boolean {
+  try {
+    const hostname = new URL(rawUrl).hostname.toLowerCase();
+    return (
+      hostname === 'localhost' ||
+      hostname === 'example.com' ||
+      hostname === 'example.org' ||
+      hostname === 'example.net' ||
+      hostname === 'example.jp' ||
+      hostname.endsWith('.example.com') ||
+      hostname.endsWith('.example.org') ||
+      hostname.endsWith('.example.net') ||
+      hostname.endsWith('.example.jp') ||
+      hostname.endsWith('.local') ||
+      hostname.endsWith('.test') ||
+      hostname.endsWith('.invalid')
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function SearchSocialPreview({ report }: SearchSocialPreviewProps) {
+  const htmlUnavailable = Boolean(report.htmlUnavailable || report.wafBlocked);
+  const [imageFailed, setImageFailed] = useState(false);
+
+  const rawOgImage = report.meta.ogImage;
+  const isAbsoluteOgImage = rawOgImage ? /^https?:\/\//i.test(rawOgImage) : false;
+  const isPlaceholderHost = Boolean(
+    isAbsoluteOgImage && rawOgImage && isPlaceholderImageHost(rawOgImage),
+  );
+  const skipImageLoad = Boolean(report.isDemo || isPlaceholderHost);
+  const safeOgImage =
+    isAbsoluteOgImage && rawOgImage && !skipImageLoad ? safeExternalHref(rawOgImage) : null;
+
+  useEffect(() => {
+    setImageFailed(false);
+  }, [rawOgImage, report.id]);
+
+  if (htmlUnavailable) return null;
+
+  const { host, trail } = formatGoogleBreadcrumb(report.finalUrl);
+  const displayTitle = report.meta.title || '（title未設定：URLや見出しが自動表示されます）';
+  const titleTruncated = report.meta.titleLength > 60;
+  const displayDescription =
+    report.meta.description ||
+    (report.rawText.excerpt
+      ? `${report.rawText.excerpt.slice(0, 120)}…`
+      : 'meta description が未設定のため、検索エンジンが本文から自動で抜粋します。');
+
+  const ogTitle = report.meta.ogTitle || report.meta.title || host;
+  const ogDesc =
+    report.meta.ogDescription ||
+    report.meta.description ||
+    'og:description 未設定（SNS共有時に説明文が表示されない場合があります）';
+
+  const ogImageStatusNote = !rawOgImage
+    ? 'og:image 未設定（画像なしの簡易リンクになります）'
+    : !isAbsoluteOgImage
+      ? `相対パス指定（${rawOgImage}）のため、X・LINE等で画像が表示されない可能性があります`
+      : skipImageLoad
+        ? 'サンプル／仮ドメインURLのため画像読み込みを省略しています（絶対URL形式は有効）'
+        : imageFailed
+          ? '画像URLの読み込みに失敗しました（404・ホットリンク制限等をご確認ください）'
+          : null;
+
+  return (
+    <section
+      id="section-preview"
+      className="scroll-mt-20 overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+    >
+      <div className="border-b border-slate-200/80 px-6 py-4.5">
+        <h2 className="text-[16.5px] font-bold text-slate-900">
+          検索結果・SNS共有での見え方プレビュー
+        </h2>
+        <p className="mt-0.5 text-[13px] text-slate-600">
+          現在の title・description・OGP 設定をもとに、Google検索やX・LINE共有時の表示イメージを再現しています。
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 divide-y divide-slate-200/80 lg:grid-cols-2 lg:divide-x lg:divide-y-0">
+        {/* Left: Google Search Snippet Preview */}
+        <div className="p-6 flex flex-col justify-between gap-4">
+          <div>
+            <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+              <span className="font-semibold text-slate-700">Google検索での表示イメージ</span>
+              <span className="font-mono tabular-nums">
+                title {report.meta.titleLength}文字 · desc {report.meta.descriptionLength}文字
+              </span>
+            </div>
+
+            <div className="mt-3.5 rounded-lg border border-slate-200/80 bg-[#FAFBFD] p-4.5">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500">
+                  <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <div className="truncate text-xs font-medium text-slate-800">{host}</div>
+                  <div className="truncate text-[11px] text-slate-500">{trail}</div>
+                </div>
+              </div>
+
+              <div
+                className={`mt-2 text-[17px] font-medium leading-snug line-clamp-2 ${
+                  report.meta.title ? 'text-[#1A0DAB]' : 'text-red-700'
+                }`}
+              >
+                {displayTitle}
+              </div>
+
+              <p
+                className={`mt-1.5 text-[13px] leading-[1.6] line-clamp-2 ${
+                  report.meta.description ? 'text-slate-600' : 'text-slate-400 italic'
+                }`}
+              >
+                {displayDescription}
+              </p>
+            </div>
+          </div>
+
+          <div className="text-xs text-slate-500 leading-relaxed">
+            {!report.meta.title ? (
+              <span className="font-medium text-red-700">
+                titleタグが空です。検索結果で内容が伝わらないため最優先で設定してください。
+              </span>
+            ) : titleTruncated ? (
+              <span className="font-medium text-amber-700">
+                titleが60文字を超えています。重要なキーワードは前半30文字以内に置くと省略されにくくなります。
+              </span>
+            ) : !report.meta.description ? (
+              <span>
+                meta description は未設定です。ページ要点を60〜120文字で書くとクリック時の安心感が高まります。
+              </span>
+            ) : (
+              <span>タイトル・説明文ともに検索結果で読みやすい長さです。</span>
+            )}
+          </div>
+        </div>
+
+        {/* Right: OGP / SNS Share Card Preview */}
+        <div className="p-6 flex flex-col justify-between gap-4">
+          <div>
+            <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+              <span className="font-semibold text-slate-700">SNS・チャット共有カード（OGP）</span>
+              <span className="font-mono">
+                {report.meta.twitterCard ?? 'card未指定'}
+              </span>
+            </div>
+
+            <div className="mt-3.5 overflow-hidden rounded-lg border border-slate-200/90 bg-white">
+              <div className="relative flex h-36 w-full items-center justify-center overflow-hidden bg-slate-100/90">
+                {safeOgImage && !imageFailed ? (
+                  <img
+                    src={safeOgImage}
+                    alt={`${ogTitle} のOGP画像プレビュー`}
+                    referrerPolicy="no-referrer"
+                    onError={() => setImageFailed(true)}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="flex flex-col items-center justify-center px-5 text-center">
+                    <ImageOff className="h-5 w-5 text-slate-400" aria-hidden="true" />
+                    <span className="mt-1.5 text-xs font-medium text-slate-500">
+                      {rawOgImage && isAbsoluteOgImage && skipImageLoad
+                        ? 'OGP画像設定済（サンプル／仮URL）'
+                        : 'OGP画像プレビューなし'}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <div className="border-t border-slate-200/80 bg-[#FAFBFD] px-4 py-3">
+                <div className="truncate font-mono text-[11px] text-slate-500">{host}</div>
+                <div className="mt-0.5 line-clamp-1 text-[13.5px] font-semibold text-slate-900">
+                  {ogTitle}
+                </div>
+                <div className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-slate-600">
+                  {ogDesc}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="text-xs leading-relaxed text-slate-500">
+            {ogImageStatusNote ? (
+              <span
+                className={
+                  !rawOgImage || !isAbsoluteOgImage || imageFailed
+                    ? 'font-medium text-amber-700'
+                    : 'text-slate-500'
+                }
+              >
+                {ogImageStatusNote}
+              </span>
+            ) : (
+              <span>OGP画像・タイトル・説明文が正しく設定されています。</span>
+            )}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
