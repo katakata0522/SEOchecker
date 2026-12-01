@@ -252,7 +252,7 @@ export default function App() {
         nextUrl.searchParams.delete('url');
         changed = true;
       }
-      if (nextUrl.hash.startsWith('#share=')) {
+      if (nextUrl.hash.startsWith('#share=') || nextUrl.hash.startsWith('#url=')) {
         nextUrl.hash = '';
         changed = true;
       }
@@ -451,7 +451,7 @@ export default function App() {
     setIsLoading(true);
 
     try {
-      const response = await fetch('/api/inspect', {
+      const response = await fetch('./api/inspect', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url: check.normalizedUrl }),
@@ -510,7 +510,7 @@ export default function App() {
     setIsLoading(true);
 
     try {
-      const response = await fetch('/api/inspect-manual', {
+      const response = await fetch('./api/inspect-manual', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -557,7 +557,7 @@ export default function App() {
     }
   };
 
-  // Support shareable #share=... snapshot links and ?url=https://... deep links
+  // Existing query links still open. New links keep the target out of document request URLs.
   useEffect(() => {
     const loadFromShareHash = async (hash: string): Promise<boolean> => {
       const token = extractShareTokenFromHash(hash);
@@ -587,27 +587,28 @@ export default function App() {
       return true;
     };
 
+    const openLink = async () => {
+      if (await loadFromShareHash(window.location.hash)) return;
+      const paramUrl = new URLSearchParams(window.location.hash.slice(1)).get('url')
+        ?? new URLSearchParams(window.location.search).get('url');
+      if (paramUrl && paramUrl.trim()) {
+        const check = normalizeAndValidateInputUrl(paramUrl);
+        if (check.ok && check.normalizedUrl) {
+          setInputMode('url');
+          setSection('inspector');
+          void runLiveInspection(check.normalizedUrl);
+        } else {
+          setErrorMessage(check.error ?? '共有リンクに含まれるURLが無効です。');
+        }
+      }
+    };
     if (!initialQueryHandledRef.current) {
       initialQueryHandledRef.current = true;
-      void (async () => {
-        const handledHash = await loadFromShareHash(window.location.hash);
-        if (handledHash) return;
-        const paramUrl = new URLSearchParams(window.location.search).get('url');
-        if (paramUrl && paramUrl.trim()) {
-          const check = normalizeAndValidateInputUrl(paramUrl);
-          if (check.ok && check.normalizedUrl) {
-            setInputMode('url');
-            setSection('inspector');
-            void runLiveInspection(check.normalizedUrl);
-          } else {
-            setErrorMessage(check.error ?? '共有リンクに含まれるURLが無効です。');
-          }
-        }
-      })();
+      void openLink();
     }
 
     const onHashChange = () => {
-      void loadFromShareHash(window.location.hash);
+      void openLink();
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);

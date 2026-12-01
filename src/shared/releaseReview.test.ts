@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import test from 'node:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { SearchSocialPreview } from '../components/SearchSocialPreview.tsx';
 import { getBotGuideByUserAgent } from './botGuides.ts';
 import { SAMPLE_REPORTS, buildPlainSummary } from './generators.ts';
 import { analyzeHtmlDocument, analyzeSitemapXml } from './htmlAnalyzer.ts';
@@ -92,4 +95,19 @@ test('sharing omits embedded image bytes, preserves SEO evidence, and enforces t
   assert.deepEqual(shared.seoChecks, report.seoChecks);
   report.seoChecks[0].observed = randomBytes(50000).toString('base64');
   await assert.rejects(encodeReportSnapshot(report), /PDFまたはMarkdown/);
+});
+
+test('SNS preview waits for a reader action before contacting the image host', async () => {
+  const report = structuredClone(SAMPLE_REPORTS.healthy);
+  report.isDemo = false;
+  report.isManual = false;
+  report.meta.ogImage = 'https://images.catalogue.org/cover.jpg';
+  const { token } = await encodeReportSnapshot(report);
+  const snapshot = await decodeReportSnapshot(token);
+  assert.ok(snapshot);
+  for (const input of [report, snapshot, { ...report, isManual: true }]) {
+    const html = renderToStaticMarkup(createElement(SearchSocialPreview, { report: input }));
+    assert.doesNotMatch(html, /<img\b|as="image"/);
+    assert.match(html, /配信元から画像を読み込む/);
+  }
 });

@@ -20,3 +20,5 @@ jobs:
       - run: npm test
       - run: npm run lint
       - run: npm run build
+      - run: node scripts/build-cgi.mjs /preview/crawllens/
+      - run: node scripts/check-cgi.cjs /preview/crawllens/

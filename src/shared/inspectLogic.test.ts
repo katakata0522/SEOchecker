@@ -1100,7 +1100,8 @@ test('reportShare builds clean PDF filenames, roundtrips compressed snapshot URL
 
   // 4. Live re-inspect URL, summary text, and social/email links
   const liveUrl = buildLiveReinspectShareUrl('https://crawllens.app/#share=abc', 'https://example.com/a?b=1');
-  assert.equal(liveUrl, 'https://crawllens.app/?url=https%3A%2F%2Fexample.com%2Fa%3Fb%3D1');
+  assert.equal(liveUrl, 'https://crawllens.app/#url=https%3A%2F%2Fexample.com%2Fa%3Fb%3D1');
+  assert.equal(new URL(liveUrl).search, '');
 
   const summary = buildShareSummaryText(SAMPLE_REPORTS['blocked-spa'], liveUrl);
   assert.ok(summary.includes('【CrawlLens 技術診断結果】'));

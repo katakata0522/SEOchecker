@@ -50,7 +50,7 @@ function isPlaceholderImageHost(rawUrl: string): boolean {
 export function SearchSocialPreview({ report }: SearchSocialPreviewProps) {
   const htmlUnavailable = Boolean(report.htmlUnavailable || report.wafBlocked);
   const [imageFailed, setImageFailed] = useState(false);
-  const [requestedImageFor, setRequestedImageFor] = useState<string | null>(null);
+  const [requestedImage, setRequestedImage] = useState<{ reportId: string; url: string } | null>(null);
 
   const rawOgImage = report.meta.ogImage;
   const isAbsoluteOgImage = rawOgImage ? /^https?:\/\//i.test(rawOgImage) : false;
@@ -60,7 +60,7 @@ export function SearchSocialPreview({ report }: SearchSocialPreviewProps) {
   const skipImageLoad = Boolean(report.isDemo || isPlaceholderHost);
   const imageUrl =
     isAbsoluteOgImage && rawOgImage && !skipImageLoad ? safeExternalHref(rawOgImage) : null;
-  const needsImageRequest = Boolean(imageUrl && report.isManual && requestedImageFor !== report.id);
+  const needsImageRequest = Boolean(imageUrl && (requestedImage?.reportId !== report.id || requestedImage?.url !== imageUrl));
   const safeOgImage = needsImageRequest ? null : imageUrl;
 
   useEffect(() => {
@@ -95,7 +95,7 @@ export function SearchSocialPreview({ report }: SearchSocialPreviewProps) {
       : skipImageLoad
         ? 'サンプル／仮ドメインURLのため画像読み込みを省略しています（絶対URL形式は有効）'
         : needsImageRequest
-          ? '貼り付け診断では画像URLの指定だけを確認します。プレビューを開くと画像の配信元に接続します。'
+          ? '画像URLの指定を確認しました。画像を読み込むと、この端末から画像の配信元に接続します。'
           : imageFailed
             ? '画像URLの読み込みに失敗しました（404・ホットリンク制限等をご確認ください）'
             : null;
@@ -209,11 +209,11 @@ export function SearchSocialPreview({ report }: SearchSocialPreviewProps) {
                         ? 'OGP画像設定済（サンプル／仮URL）'
                         : 'OGP画像プレビューなし'}
                     </span>
-                    {needsImageRequest && (
+                    {needsImageRequest && imageUrl && (
                       <button
                         type="button"
                         className="print-hidden mt-2 text-xs font-semibold text-blue-700 underline underline-offset-4"
-                        onClick={() => setRequestedImageFor(report.id)}
+                        onClick={() => setRequestedImage({ reportId: report.id, url: imageUrl })}
                       >
                         配信元から画像を読み込む
                       </button>

@@ -210,7 +210,7 @@ async function inspectSitemaps(declared: string[], origin: string): Promise<Site
     incomplete: results.length < candidates.length || (results.length > 1 && results.some(r => !r.found)) };
 }
 
-async function startServer() {
+export async function createApp() {
   const app = express();
   app.set('trust proxy', 1);
 
@@ -221,7 +221,10 @@ async function startServer() {
   const resolvePublicOrigin = (req: express.Request): string => {
     const envUrl = process.env.APP_URL?.trim();
     if (envUrl && /^https?:\/\//i.test(envUrl)) {
-      try { return new URL(envUrl).origin; } catch { /* Use the request origin. */ }
+      try {
+        const base = new URL(envUrl);
+        return base.origin + base.pathname.replace(/\/+$/, '');
+      } catch { /* Use the request origin. */ }
     }
     const proto = req.protocol === 'http' ? 'http' : 'https';
     const rawHost = (req.get('host') || '').trim();
@@ -231,7 +234,7 @@ async function startServer() {
 
   app.get('/robots.txt', (req, res) => {
     const origin = resolvePublicOrigin(req);
-    const content = ['User-agent: *', 'Disallow: /api/', '', 'Sitemap: ' + origin + '/sitemap.xml', ''].join('\n');
+    const content = ['User-agent: *', 'Disallow: ' + new URL(origin + '/api/').pathname, '', 'Sitemap: ' + origin + '/sitemap.xml', ''].join('\n');
     res.type('text/plain; charset=utf-8').send(content);
   });
 
@@ -267,7 +270,7 @@ async function startServer() {
     const md = [
       '# CrawlLens — 無料SEO・AI検索クローラー技術チェッカー',
       '',
-      '> 登録不要・サーバー非保存で、公開URLまたは貼り付けHTMLから「従来SEOの基礎」「検索・AIボット13種に対するrobots.txt上の指定」「JavaScriptなしの初期HTML本文」「構造化データ（JSON-LD）」「llms.txt」「sitemap.xml」を事実ベースで検証できる無料Webツールです。',
+      '> 公開URLまたは貼り付けHTMLから、従来SEOの基礎、13種のボットに対するrobots.txtの指定、初期HTMLの本文、構造化データ、llms.txt、sitemap.xmlを確認できます。',
       '',
       '## 主要ページ',
       `- [CrawlLens トップ・URL診断](${origin}/): URL入力またはHTML貼り付けによる即時技術診断・修正コード生成・印刷/PDF出力`,
@@ -277,7 +280,7 @@ async function startServer() {
       '',
       '## 検証ポリシー',
       '- 取得した設定とCrawlLensによる編集上の目安を表示します。',
-      '- 入力URLや診断結果をサーバーへ保存しません（履歴はブラウザ内のみ保存）。',
+      '- 診断履歴はブラウザーに保存します。配信サーバーのアクセスログにはリクエスト先や日時などが残る場合があります。',
       '- 検索順位やAI回答への引用を保証するものではありません。',
       '',
     ].join('\n');
@@ -566,10 +569,15 @@ async function startServer() {
     app.use((_req, res) => res.status(404).type('text/plain').send('指定されたページまたはファイルが見つかりません。'));
   }
 
+  return app;
+}
+
+async function startServer() {
+  const app = await createApp();
   const port = Number(process.env.PORT) || 3000;
   app.listen(port, '0.0.0.0', () => {
     console.log(`CrawlLens server listening on http://0.0.0.0:${port}`);
   });
 }
 
-startServer();
+if (process.env.CRAWLLENS_CGI !== '1') void startServer();

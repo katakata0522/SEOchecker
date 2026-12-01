@@ -206,7 +206,7 @@ export function extractShareTokenFromHash(hash: string): string | null {
 
 export function buildLiveReinspectShareUrl(baseOriginAndPath: string, targetUrl: string): string {
   const cleanBase = baseOriginAndPath.split('?')[0].split('#')[0];
-  return `${cleanBase}?url=${encodeURIComponent(targetUrl)}`;
+  return `${cleanBase}#url=${encodeURIComponent(targetUrl)}`;
 }
 
 export async function buildSnapshotShareUrl(
