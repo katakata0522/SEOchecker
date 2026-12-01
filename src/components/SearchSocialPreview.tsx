@@ -49,6 +49,7 @@ function isPlaceholderImageHost(rawUrl: string): boolean {
 export function SearchSocialPreview({ report }: SearchSocialPreviewProps) {
   const htmlUnavailable = Boolean(report.htmlUnavailable || report.wafBlocked);
   const [imageFailed, setImageFailed] = useState(false);
+  const [requestedImageFor, setRequestedImageFor] = useState<string | null>(null);
 
   const rawOgImage = report.meta.ogImage;
   const isAbsoluteOgImage = rawOgImage ? /^https?:\/\//i.test(rawOgImage) : false;
@@ -56,8 +57,10 @@ export function SearchSocialPreview({ report }: SearchSocialPreviewProps) {
     isAbsoluteOgImage && rawOgImage && isPlaceholderImageHost(rawOgImage),
   );
   const skipImageLoad = Boolean(report.isDemo || isPlaceholderHost);
-  const safeOgImage =
+  const imageUrl =
     isAbsoluteOgImage && rawOgImage && !skipImageLoad ? safeExternalHref(rawOgImage) : null;
+  const needsImageRequest = Boolean(imageUrl && report.isManual && requestedImageFor !== report.id);
+  const safeOgImage = needsImageRequest ? null : imageUrl;
 
   useEffect(() => {
     setImageFailed(false);
@@ -87,9 +90,11 @@ export function SearchSocialPreview({ report }: SearchSocialPreviewProps) {
       ? `相対パス指定（${rawOgImage}）のため、X・LINE等で画像が表示されない可能性があります`
       : skipImageLoad
         ? 'サンプル／仮ドメインURLのため画像読み込みを省略しています（絶対URL形式は有効）'
-        : imageFailed
-          ? '画像URLの読み込みに失敗しました（404・ホットリンク制限等をご確認ください）'
-          : null;
+        : needsImageRequest
+          ? '貼り付け診断では画像URLの指定だけを確認します。プレビューを開くと画像の配信元に接続します。'
+          : imageFailed
+            ? '画像URLの読み込みに失敗しました（404・ホットリンク制限等をご確認ください）'
+            : null;
 
   return (
     <section
@@ -197,10 +202,19 @@ export function SearchSocialPreview({ report }: SearchSocialPreviewProps) {
                   <div className="flex flex-col items-center justify-center px-5 text-center">
                     <ImageOff className="h-5 w-5 text-slate-400" aria-hidden="true" />
                     <span className="mt-1.5 text-xs font-medium text-slate-500">
-                      {rawOgImage && isAbsoluteOgImage && skipImageLoad
+                      {needsImageRequest ? '画像URLを確認済み' : rawOgImage && isAbsoluteOgImage && skipImageLoad
                         ? 'OGP画像設定済（サンプル／仮URL）'
                         : 'OGP画像プレビューなし'}
                     </span>
+                    {needsImageRequest && (
+                      <button
+                        type="button"
+                        className="print-hidden mt-2 text-xs font-semibold text-blue-700 underline underline-offset-4"
+                        onClick={() => setRequestedImageFor(report.id)}
+                      >
+                        配信元から画像を読み込む
+                      </button>
+                    )}
                   </div>
                 )}
               </div>

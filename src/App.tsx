@@ -24,6 +24,7 @@ import { HistoryView } from './components/HistoryView';
 import { InspectionReportView } from './components/InspectionReportView';
 import { getBotGuideBySlug, getBotGuideByUserAgent } from './shared/botGuides';
 import { recommendGeneratorTab, SAMPLE_REPORTS } from './shared/generators';
+import { summarizeRobotsAccess } from './shared/robotsParser';
 import { decodeReportSnapshot, extractShareTokenFromHash } from './shared/reportShare';
 import type {
   CheckPriority,
@@ -101,7 +102,6 @@ function normalizeStoredReport(raw: InspectionReport): InspectionReport {
   };
 
   const bots = Array.isArray(raw.robots?.bots) ? raw.robots.bots : [];
-  const aiUserBots = bots.filter((b) => b.role === 'ai-user');
 
   return {
     ...raw,
@@ -109,17 +109,7 @@ function normalizeStoredReport(raw: InspectionReport): InspectionReport {
     htmlUnavailableReason: raw.htmlUnavailableReason ?? raw.wafNotice ?? null,
     seoChecks: checks,
     seoSummary,
-    robots: {
-      ...raw.robots,
-      bots,
-      summary: {
-        ...raw.robots.summary,
-        aiUserAllowed:
-          raw.robots.summary?.aiUserAllowed ??
-          aiUserBots.filter((b) => b.status !== 'blocked').length,
-        aiUserTotal: raw.robots.summary?.aiUserTotal ?? aiUserBots.length,
-      },
-    },
+    robots: summarizeRobotsAccess({ ...raw.robots, bots }),
   };
 }
 
@@ -137,6 +127,8 @@ function loadHistory(): HistoryEntry[] {
           ...entry,
           htmlUnavailable: Boolean(entry.htmlUnavailable ?? normalizedReport.htmlUnavailable),
           criticalIssues: entry.criticalIssues ?? normalizedReport.seoSummary.criticalIssues,
+          aiSearchAllowed: normalizedReport.robots.summary.aiSearchAllowed,
+          aiSearchTotal: normalizedReport.robots.summary.aiSearchTotal,
           report: normalizedReport,
         };
       });
@@ -964,13 +956,12 @@ export default function App() {
                     <p className="text-[13px] font-semibold tracking-wide text-[#1D4ED8]">
                       無料・登録不要・サーバー非保存
                     </p>
-                    <h1 className="mt-2.5 text-[22px] font-bold leading-snug tracking-tight text-slate-900 sm:text-[32px]">
-                      SEO・AI検索
-                      <span className="whitespace-nowrap">クローラー</span>
-                      <span className="inline-block">技術チェッカー</span>
+                    <h1 className="editorial-title mt-2.5 text-slate-900">
+                      <span className="inline-block">検索ボットの</span><wbr />
+                      <span className="inline-block">巡回とSEOを診断</span>
                     </h1>
-                    <p className="mt-3 text-[14.5px] leading-[1.85] text-slate-600 sm:text-[15.5px]">
-                      URLを1つ入れるだけで、「Google検索やAI検索から正しく読み取れるか」「意図せずAIボットを弾いていないか」「本文がちゃんと見えているか」を分かりやすく確認できます。
+                    <p className="mt-3 max-w-[42em] text-[15px] leading-[1.85] text-slate-700">
+                      URLを入力すると、Google・BingやAI検索ボットの巡回設定と、JavaScriptを使わずに読める本文を確認できます。
                     </p>
                   </div>
                 )}
@@ -1136,9 +1127,9 @@ export default function App() {
                     </div>
                   </form>
                 ) : (
-                  <form onSubmit={runManualInspection} className="space-y-3" noValidate>
-                    <p className="text-xs leading-relaxed text-slate-500">
-                      公開前のテスト環境やWAF制限のあるサイトでも、手元の HTML や robots.txt を貼り付けるだけで外部通信を行わずにそのまま検証できます。
+                  <form onSubmit={runManualInspection} className="manual-inputs space-y-3" noValidate>
+                    <p id="manual-processing-note" className="input-note">
+                      入力したHTML・robots.txt・llms.txtは、CrawlLensのサーバーに送信して解析します。診断時に対象サイトへはアクセスしません。
                     </p>
                     <div>
                       <label
@@ -1233,12 +1224,13 @@ export default function App() {
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                       <span className="text-[11px] text-slate-500">
-                        貼り付けたコードは解析時のみ使用し、サーバーへ保存しません。
+                        入力したコードはサーバーに保存しません。診断結果はこのブラウザーの履歴に残ります。
                       </span>
                       <button
                         type="submit"
                         disabled={isLoading}
                         className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-5 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-60 whitespace-nowrap"
+                        aria-describedby="manual-processing-note"
                       >
                         {isLoading ? (
                           <>

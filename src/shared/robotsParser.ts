@@ -350,17 +350,7 @@ export function analyzeRobotsTxt(params: {
     evaluateBotAgainstRobots(parsed, def, params.targetPath)
   );
 
-  const searchBots = bots.filter((b) => b.role === 'search');
-  const aiSearchBots = bots.filter((b) => b.role === 'ai-search');
-  const aiUserBots = bots.filter((b) => b.role === 'ai-user');
-  const aiTrainingBots = bots.filter((b) => b.role === 'ai-training');
-
-  const searchAllowed = searchBots.filter((b) => b.status !== 'blocked').length;
-  const aiSearchAllowed = aiSearchBots.filter((b) => b.status !== 'blocked').length;
-  const aiUserAllowed = aiUserBots.filter((b) => b.status !== 'blocked').length;
-  const aiTrainingBlocked = aiTrainingBots.filter((b) => b.status === 'blocked').length;
-
-  return {
+  return summarizeRobotsAccess({
     url: params.robotsUrl,
     found: params.found,
     httpStatus: params.httpStatus,
@@ -368,18 +358,68 @@ export function analyzeRobotsTxt(params: {
     rawSnippet: params.rawText.slice(0, 3000),
     sitemaps: parsed.sitemaps,
     bots,
+  });
+}
+
+// Use the same evidence when reading an older report. rawSnippet can be truncated,
+// so keep its original per-bot decisions whenever the rules were available.
+export function summarizeRobotsAccess(robots: Omit<RobotsAnalysis, 'summary'>): RobotsAnalysis {
+  const known = robots.found || robots.httpStatus === 404 || robots.httpStatus === 410;
+  const bots = known ? robots.bots : robots.bots.map((bot): BotAccessResult => ({
+    ...bot,
+    status: 'unknown',
+    matchedAgent: null,
+    matchedRule: null,
+    note: 'robots.txt の内容を確認できず、適用されるルールは不明です。',
+  }));
+  const searchBots = bots.filter((b) => b.role === 'search');
+  const aiSearchBots = bots.filter((b) => b.role === 'ai-search');
+  const aiUserBots = bots.filter((b) => b.role === 'ai-user');
+  const aiTrainingBots = bots.filter((b) => b.role === 'ai-training');
+
+  const countAllowed = (group: BotAccessResult[]) =>
+    known ? group.filter((b) => b.status === 'allowed' || b.status === 'unspecified').length : null;
+
+  return {
+    ...robots,
+    bots,
     summary: {
-      searchAllowed,
+      searchAllowed: countAllowed(searchBots),
       searchTotal: searchBots.length,
-      aiSearchAllowed,
+      aiSearchAllowed: countAllowed(aiSearchBots),
       aiSearchTotal: aiSearchBots.length,
-      aiUserAllowed,
+      aiUserAllowed: countAllowed(aiUserBots),
       aiUserTotal: aiUserBots.length,
-      aiTrainingBlocked,
+      aiTrainingBlocked: known ? aiTrainingBots.filter((b) => b.status === 'blocked').length : null,
       aiTrainingTotal: aiTrainingBots.length,
-      hasAccidentalAiSearchBlock: aiSearchAllowed < aiSearchBots.length,
+      hasAccidentalAiSearchBlock: aiSearchBots.some((b) => b.status === 'blocked'),
     },
   };
+}
+
+export function formatBotCount(count: number | null, total: number, suffix = ''): string {
+  return count === null ? '判定不能' : `${count} / ${total}${suffix}`;
+}
+
+export function getBlockedSearchBots(robots: RobotsAnalysis): BotAccessResult[] {
+  return robots.bots.filter(bot =>
+    (bot.role === 'search' || bot.role === 'ai-search') && bot.status === 'blocked'
+  );
+}
+
+export function robotsEvidenceNote(robots: RobotsAnalysis, isManual = false): string {
+  if (robots.found) return '入力または取得した robots.txt のルールで判定しています。';
+  if (robots.summary.searchAllowed !== null) {
+    return `HTTP ${robots.httpStatus}。robots.txt は見つかりませんでした。このファイルによる巡回制限はありません。`;
+  }
+  if (isManual) return 'robots.txt が未入力です。設定を貼り付けると巡回可否を確認できます。';
+  if (robots.httpStatus !== null && robots.httpStatus >= 400 && robots.httpStatus < 500 && robots.httpStatus !== 429) {
+    return `HTTP ${robots.httpStatus} のため設定内容は判定不能です。Googleは429以外の4xx応答を巡回制限なしとして扱います。`;
+  }
+  if (robots.httpStatus !== null) {
+    return `robots.txt の応答（HTTP ${robots.httpStatus}）から巡回ルールを確認できませんでした。応答内容を確認し、再診断してください。`;
+  }
+  return 'robots.txt を取得できませんでした。接続を確認してから、もう一度診断してください。';
 }
 
 export function getPresetBotPolicies(

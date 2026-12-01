@@ -39,6 +39,7 @@ import type {
 } from '../shared/types';
 import { getBotGuideHref } from '../shared/botGuides';
 import { buildPdfDocumentTitle } from '../shared/reportShare';
+import { formatBotCount, robotsEvidenceNote } from '../shared/robotsParser';
 import {
   buildPriorityActions,
   buildThresholdMetrics,
@@ -150,7 +151,7 @@ function BotStatusLabel({ status }: { status: BotAccessStatus }) {
   return (
     <span className="inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-600 whitespace-nowrap">
       <PsiStatusShape status="info" size={10} />
-      許可（記載なし）
+      {status === 'unknown' ? '判定不能' : '許可（記載なし）'}
     </span>
   );
 }
@@ -162,7 +163,7 @@ function BotRow({
   bot: BotAccessResult;
   onOpenBotGuide?: (userAgent: string) => void;
 }) {
-  const isBlockedAiSearch = bot.role === 'ai-search' && bot.status === 'blocked';
+  const isBlockedSearch = (bot.role === 'search' || bot.role === 'ai-search') && bot.status === 'blocked';
   const guideHref = getBotGuideHref(bot.userAgent);
 
   const handleOpenGuide = (e: React.MouseEvent<HTMLAnchorElement>) => {
@@ -175,8 +176,8 @@ function BotRow({
 
   return (
     <div
-      className={`print-avoid-break grid grid-cols-1 gap-2 px-5 py-4 transition-colors sm:px-6 md:grid-cols-12 md:items-center md:gap-4 ${
-        isBlockedAiSearch ? 'bg-red-50/40 hover:bg-red-50/60' : 'hover:bg-slate-50/70'
+      className={`print-avoid-break grid grid-cols-1 gap-2 px-5 py-4 transition-colors sm:px-6 md:grid-cols-12 md:items-center md:gap-4 print:py-2 ${
+        isBlockedSearch ? 'bg-red-50/40 hover:bg-red-50/60' : 'hover:bg-slate-50/70'
       }`}
     >
       <div className="flex items-start justify-between gap-3 md:col-span-4 md:block">
@@ -265,7 +266,7 @@ function SeoCheckRow({
     <>
       <div className="md:col-span-4 print:col-span-4">
         <div className="flex items-start gap-3">
-          <div className="mt-0.5 w-[82px] shrink-0">
+          <div className="mt-0.5 w-[82px] shrink-0 print:w-[68px]">
             <StatusLabel status={item.status} />
           </div>
           <div className="min-w-0">
@@ -357,7 +358,7 @@ function SeoCheckRow({
 
         {/* Pure-CSS detailed print layout so Ctrl+P / PDF pagination never shifts height mid-print */}
         <div
-          className={`hidden print:grid print:grid-cols-12 print:items-start print:gap-5 px-6 py-4 ${accentClasses}`}
+          className={`hidden print:grid print:grid-cols-12 print:items-start print:gap-4 px-6 py-4 print:py-2.5 ${accentClasses}`}
         >
           {detailedRowBody}
         </div>
@@ -383,7 +384,7 @@ function SeoCheckRow({
   return (
     <div className="print-avoid-break">
       <div
-        className={`grid grid-cols-1 gap-2.5 px-5 py-4.5 transition-colors sm:px-6 md:grid-cols-12 md:items-start md:gap-5 print:grid-cols-12 print:items-start print:gap-5 ${accentClasses}`}
+        className={`grid grid-cols-1 gap-2.5 px-5 py-4.5 transition-colors sm:px-6 md:grid-cols-12 md:items-start md:gap-5 print:grid-cols-12 print:items-start print:gap-4 print:py-2.5 ${accentClasses}`}
       >
         {detailedRowBody}
       </div>
@@ -649,7 +650,9 @@ export function InspectionReportView({
                 : 'SNS画像(OGP)'
         );
   const infraIssues: string[] = [];
-  if (report.robots.summary.hasAccidentalAiSearchBlock) infraIssues.push('robots.txt設定');
+  const { searchAllowed, searchTotal, aiSearchAllowed, aiSearchTotal, aiTrainingBlocked, aiTrainingTotal } = report.robots.summary;
+  const searchBlocked = searchAllowed !== null && searchAllowed < searchTotal;
+  if (searchBlocked || report.robots.summary.hasAccidentalAiSearchBlock) infraIssues.push('robots.txt の巡回設定');
   if (!htmlUnavailable && report.rawText.suspectedClientOnlySpa) infraIssues.push('JSなし本文表示');
   if (
     !htmlUnavailable &&
@@ -663,17 +666,14 @@ export function InspectionReportView({
       role: 'search' as BotRole,
       title: '従来の検索',
       hint: 'Google・Bingの通常検索',
-      stat: `${report.robots.summary.searchAllowed} / ${report.robots.summary.searchTotal} 許可`,
-      tone:
-        report.robots.summary.searchAllowed < report.robots.summary.searchTotal
-          ? 'text-red-700'
-          : 'text-emerald-700',
+      stat: formatBotCount(searchAllowed, searchTotal, ' 許可'),
+      tone: searchBlocked ? 'text-red-700' : 'text-emerald-700',
     },
     {
       role: 'ai-search' as BotRole,
       title: 'AI検索・引用',
       hint: 'ChatGPT検索等の出典表示',
-      stat: `${report.robots.summary.aiSearchAllowed} / ${report.robots.summary.aiSearchTotal} 許可`,
+      stat: formatBotCount(aiSearchAllowed, aiSearchTotal, ' 許可'),
       tone: report.robots.summary.hasAccidentalAiSearchBlock
         ? 'text-red-700'
         : 'text-emerald-700',
@@ -682,28 +682,28 @@ export function InspectionReportView({
       role: 'ai-user' as BotRole,
       title: 'チャットURL参照',
       hint: '利用者がURLを貼った時',
-      stat: `${report.robots.summary.aiUserAllowed} / ${report.robots.summary.aiUserTotal} 許可`,
+      stat: formatBotCount(report.robots.summary.aiUserAllowed, report.robots.summary.aiUserTotal, ' 許可'),
       tone: 'text-slate-900',
     },
     {
       role: 'ai-training' as BotRole,
       title: 'AIの学習利用',
       hint: 'モデル学習への利用制御',
-      stat: `${report.robots.summary.aiTrainingBlocked} / ${report.robots.summary.aiTrainingTotal} 拒否`,
+      stat: formatBotCount(aiTrainingBlocked, aiTrainingTotal, ' 拒否'),
       tone: 'text-slate-900',
     },
   ];
 
   return (
-    <div className="space-y-8 print-compact-space">
+    <div className="inspection-report space-y-8 print-compact-space">
       {/* Formal Print / PDF Cover Header (Visible only in @media print) */}
-      <div className="print-only print-avoid-break rounded-lg border border-slate-300 bg-slate-50 px-5 py-4">
+      <div className="report-masthead print-only print-avoid-break border-y border-slate-300 px-1 py-4">
         <div className="flex items-start justify-between gap-4 border-b border-slate-300 pb-3">
           <div>
             <div className="text-[11px] font-bold tracking-wider text-[#1D4ED8]">
               CrawlLens — SEO・AI検索クローラー技術診断レポート
             </div>
-            <div className="mt-1 text-base font-bold leading-snug text-slate-900">
+            <div className="report-title mt-1 text-slate-900">
               {report.meta.title || report.finalUrl}
             </div>
           </div>
@@ -711,7 +711,7 @@ export function InspectionReportView({
             <div>診断日時: {new Date(report.inspectedAt).toLocaleString('ja-JP')}</div>
             <div>
               {report.isManual
-                ? 'オフラインHTML貼り付け解析'
+                ? '貼り付けたコードをサーバーで解析'
                 : report.isDemo
                   ? report.demoLabel ?? 'サンプル診断データ'
                   : `HTTP ${report.httpStatus} · 応答 ${report.responseTimeMs}ms`}
@@ -775,7 +775,7 @@ export function InspectionReportView({
         </div>
       )}
 
-      {/* Executive Summary Card: Calm Header (PDF + Share + Fix Code) + Clear Verdict + Airy 4-KPI Strip */}
+      {/* Report header, verdict and measurements */}
       <section className="rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
         <div className="p-6 sm:p-7">
           <div className="print-hidden flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
@@ -793,7 +793,7 @@ export function InspectionReportView({
                   {report.isDemo
                     ? report.demoLabel ?? 'サンプル結果'
                     : report.isManual
-                      ? 'コード貼り付け検証レポート（オフライン解析）'
+                      ? '貼り付けたコードの診断結果'
                       : '実測診断レポート'}
                 </span>
                 <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-xs tabular-nums text-slate-500">
@@ -842,7 +842,7 @@ export function InspectionReportView({
                 )}
               </div>
 
-              <h1 className="line-clamp-2 print:line-clamp-none text-xl font-bold leading-snug text-slate-900 sm:text-[22px]">
+              <h1 className="report-title break-words text-slate-900">
                 {report.meta.title || report.finalUrl}
               </h1>
 
@@ -924,7 +924,7 @@ export function InspectionReportView({
 
           {/* Spacious, Warm 1-Line Conclusion Banner */}
           <div
-            className={`print-avoid-break mt-6 print:mt-0 flex items-start gap-3 rounded-xl border px-5 py-4 ${summaryToneClasses}`}
+            className={`report-verdict print-avoid-break mt-6 print:mt-0 flex items-start gap-3 rounded-lg border px-5 py-4 ${summaryToneClasses}`}
           >
             {plainSummary.tone === 'ok' ? (
               <CheckCircle2 className={`mt-0.5 h-5 w-5 shrink-0 ${summaryIconColor}`} aria-hidden="true" />
@@ -936,7 +936,7 @@ export function InspectionReportView({
               <Info className={`mt-0.5 h-5 w-5 shrink-0 ${summaryIconColor}`} aria-hidden="true" />
             )}
             <div className="min-w-0 flex-1">
-              <div className="text-[15.5px] font-bold leading-snug">{plainSummary.headline}</div>
+              <h2 className="verdict-title">{plainSummary.headline}</h2>
               <p className="mt-1 text-[13.5px] leading-[1.75] opacity-90">
                 <RichGlossaryText text={plainSummary.detail} />
               </p>
@@ -953,7 +953,7 @@ export function InspectionReportView({
                       <span>
                         <strong className="font-semibold">制作会社・サーバー側向け：</strong>
                         <RichGlossaryText text={infraIssues.join('・')} />
-                        <span className="ml-1 opacity-75">（Shopify・Wix・STUDIO等は編集不可なら無視OK）</span>
+                        <span className="ml-1">（CMSで編集できない場合は管理者にご確認ください）</span>
                       </span>
                     )}
                   </div>
@@ -982,7 +982,7 @@ export function InspectionReportView({
                   前回の診断（{new Date(reportDiff.previousInspectedAt).toLocaleString('ja-JP')}）との差分
                 </span>
                 {!reportDiff.hasChanges && (
-                  <span className="text-slate-500">判定項目・ボット設定に変化はありません</span>
+                  <span className="text-slate-500">比較できた項目に変化はありません</span>
                 )}
               </div>
 
@@ -1042,9 +1042,28 @@ export function InspectionReportView({
             </div>
           )}
 
-          {/* PageSpeed Insights-Style Clickable 4-Ring Gauge KPI Strip (Always Above the Fold) */}
+          {/* Each search category has its own gauge so a restriction stays visible in print. */}
           <div className="print-avoid-break mt-6 border-t border-slate-200/80 pt-5">
-            <div className="print-grid-4 grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
+            <div className="report-metrics grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
+              <CircularGaugeKpi
+                label="従来検索ボット"
+                primaryText={searchAllowed === null ? '判定不能' : `${searchAllowed}/${searchTotal}`}
+                subLabel="Google・Bing の巡回許可"
+                ratio={searchTotal ? (searchAllowed ?? 0) / searchTotal : 0}
+                tone={searchAllowed === null ? 'slate' : searchBlocked ? 'red' : 'emerald'}
+                unavailable={searchAllowed === null}
+                targetAnchor="#section-robots"
+              />
+              <CircularGaugeKpi
+                label="AI検索・引用ボット"
+                primaryText={aiSearchAllowed === null ? '判定不能' : `${aiSearchAllowed}/${aiSearchTotal}`}
+                subLabel={`学習ボット拒否：${formatBotCount(aiTrainingBlocked, aiTrainingTotal, '種')}`}
+                ratio={aiSearchTotal ? (aiSearchAllowed ?? 0) / aiSearchTotal : 0}
+                tone={aiSearchAllowed === null ? 'slate' : report.robots.summary.hasAccidentalAiSearchBlock ? 'red' : 'emerald'}
+                unavailable={aiSearchAllowed === null}
+                targetAnchor="#section-robots"
+              />
+
               <CircularGaugeKpi
                 label="必須の基本チェック"
                 primaryText={
@@ -1069,19 +1088,6 @@ export function InspectionReportView({
                 }
                 targetAnchor="#section-seo"
                 unavailable={htmlUnavailable}
-              />
-
-              <CircularGaugeKpi
-                label="AI検索・引用ボット"
-                primaryText={`${report.robots.summary.aiSearchAllowed}/${report.robots.summary.aiSearchTotal}`}
-                subLabel={`学習ボット拒否 ${report.robots.summary.aiTrainingBlocked}/${report.robots.summary.aiTrainingTotal}種`}
-                ratio={
-                  report.robots.summary.aiSearchTotal > 0
-                    ? report.robots.summary.aiSearchAllowed / report.robots.summary.aiSearchTotal
-                    : 0
-                }
-                tone={report.robots.summary.hasAccidentalAiSearchBlock ? 'red' : 'emerald'}
-                targetAnchor="#section-robots"
               />
 
               <CircularGaugeKpi
@@ -1166,11 +1172,11 @@ export function InspectionReportView({
           {priorityActions.length > 0 && (
             <div className="mt-5 border-t border-slate-200/80 pt-5">
               <div className="print-keep-with-next flex flex-wrap items-baseline justify-between gap-2">
-                <h2 className="text-[13.5px] font-bold text-slate-900">
-                  まず直す優先トップ{priorityActions.length}
+                <h2 className="priority-title text-slate-900">
+                  優先して確認する項目
                 </h2>
                 <span className="text-xs text-slate-500">
-                  検索・AI引用への影響が大きい順に並べています
+                  {priorityActions.length}件
                 </span>
               </div>
 
@@ -1361,7 +1367,7 @@ export function InspectionReportView({
                     <span className="text-[11px] font-semibold text-[#1D4ED8]">絞込中</span>
                   )}
                 </div>
-                <div className={`mt-1.5 font-mono text-base font-bold tabular-nums ${card.tone}`}>
+                <div className={`mt-1.5 font-mono text-base font-bold tabular-nums ${searchAllowed === null ? 'text-slate-600' : card.tone}`}>
                   {card.stat}
                 </div>
                 <div className="mt-0.5 text-xs text-slate-500">{card.hint}</div>
@@ -1380,10 +1386,7 @@ export function InspectionReportView({
         {!report.robots.found && (
           <div className="print-avoid-break border-b border-slate-200/80 bg-slate-50 px-6 py-3.5 text-[13.5px] leading-relaxed text-slate-600">
             <RichGlossaryText
-              text={
-                report.robots.error ??
-                `robots.txt（${report.robots.url}）は設置されていません。robots.txtがない場合、すべての検索ボット・AIボットに対して既定で巡回許可となります。`
-              }
+              text={robotsEvidenceNote(report.robots, report.isManual)}
             />
           </div>
         )}
@@ -1733,7 +1736,7 @@ export function InspectionReportView({
                   <strong className="font-mono tabular-nums text-slate-900">
                     {report.sitemap.found
                       ? `検出済（URL ${report.sitemap.urlEntryCount.toLocaleString('ja-JP')}件）`
-                      : '未検出'}
+                      : report.isManual ? '未計測（貼り付け診断）' : '未検出'}
                   </strong>
                 </span>
               </div>
@@ -1958,12 +1961,12 @@ export function InspectionReportView({
                     report.llmsTxt.found ? 'text-emerald-700' : 'text-slate-500'
                   }`}
                 >
-                  {report.llmsTxt.found ? '設置済' : '未設置'}
+                  {report.isManual ? (report.llmsTxt.found ? '入力あり' : '未入力') : report.llmsTxt.found ? '設置済' : '未設置'}
                 </span>
               </div>
 
               <p className="text-[13.5px] leading-[1.75] text-slate-600">
-                <RichGlossaryText text={report.llmsTxt.note} />
+                <RichGlossaryText text={report.isManual && !report.llmsTxt.found ? 'llms.txt の入力がないため、内容は確認していません。' : report.llmsTxt.note} />
               </p>
 
               {!report.llmsTxt.found && (
@@ -1991,7 +1994,9 @@ export function InspectionReportView({
 
       {/* Concise Scope Note */}
       <p className="text-xs leading-relaxed text-slate-500">
-        ※ 公開されているHTML・robots.txt・llms.txt・sitemap.xml の技術設定のみをその場で解析しています（検索順位やAI引用を保証するものではありません）。
+        {report.isManual
+          ? 'この診断票は貼り付けたコードの解析結果です。実際の配信状況や検索順位は計測していません。'
+          : '診断時に確認できた技術設定を記録しています。検索順位やAIによる引用実績は計測していません。'}
       </p>
 
       {/* Formal Print / PDF Footer (Visible only in @media print) */}

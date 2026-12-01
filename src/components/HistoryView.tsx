@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ArrowUpRight, Search, Trash2 } from 'lucide-react';
+import { formatBotCount } from '../shared/robotsParser';
 import type { HistoryEntry, InspectionReport } from '../shared/types';
 
 interface HistoryViewProps {
@@ -187,12 +188,14 @@ export function HistoryView({
                           <span className="mr-1 font-sans text-slate-400 md:hidden">AI検索:</span>
                           <span
                             className={
-                              entry.aiSearchAllowed < entry.aiSearchTotal
+                              entry.aiSearchAllowed === null
+                                ? 'font-sans font-semibold text-slate-600'
+                                : entry.aiSearchAllowed < entry.aiSearchTotal
                                 ? 'font-semibold text-red-700'
                                 : 'font-semibold text-emerald-700'
                             }
                           >
-                            {entry.aiSearchAllowed} / {entry.aiSearchTotal}
+                            {formatBotCount(entry.aiSearchAllowed, entry.aiSearchTotal)}
                           </span>
                           <span className="ml-2 font-sans text-[11px] text-slate-400">
                             {entry.llmsFound ? 'llms有' : 'llms無'}

@@ -2,8 +2,9 @@
 
 @theme {
   --font-display: "Plus Jakarta Sans", "Zen Kaku Gothic New", "Hiragino Kaku Gothic ProN", sans-serif;
-  --font-sans: "Plus Jakarta Sans", "Noto Sans JP", "Hiragino Sans", sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-sans: "Plus Jakarta Sans", "Noto Sans JP", "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif;
+  --font-editorial: "Yu Mincho", "Hiragino Mincho ProN", "Noto Serif JP", "Noto Serif CJK JP", serif;
+  --font-mono: "IBM Plex Mono", Consolas, Menlo, "BIZ UDGothic", monospace;
 }
 
 @layer base {
@@ -43,6 +44,87 @@
   font-variant-numeric: tabular-nums;
 }
 
+.editorial-title, .report-title {
+  font-family: var(--font-editorial);
+  font-weight: 700;
+  line-height: 1.4;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.editorial-title {
+  font-size: clamp(1.85rem, 1.35rem + 1.8vw, 3.15rem);
+  letter-spacing: .015em;
+}
+
+.report-title {
+  font-size: clamp(1.45rem, 1.1rem + 1vw, 2rem);
+}
+
+.inspection-report section[id] h2, .priority-title {
+  font-size: clamp(1rem, .92rem + .36vw, 1.25rem);
+  line-height: 1.55;
+  letter-spacing: .015em;
+}
+
+.report-verdict {
+  border-inline-start: 4px solid currentColor;
+}
+
+.report-verdict, .inspection-report > section:first-of-type {
+  scroll-margin-top: 4.5rem;
+}
+
+.priority-title { font-weight: 700; }
+
+.verdict-title {
+  font-size: clamp(1.05rem, .98rem + .42vw, 1.35rem);
+  font-weight: 700;
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+.input-note {
+  max-width: 58em;
+  border-inline-start: 3px solid #48678c;
+  padding: .6rem 1rem;
+  background: #f2f6fa;
+  color: #324961;
+  font-size: .875rem;
+  line-height: 1.8;
+}
+
+.manual-inputs textarea {
+  background-color: #f8fafc;
+  color: #213349;
+  font-size: .875rem;
+  line-height: 1.75;
+  tab-size: 2;
+}
+
+.manual-inputs textarea:focus {
+  background-color: white;
+}
+
+.report-metrics > a {
+  min-width: 0;
+  border: 1px solid #dae1e8;
+  border-radius: .65rem;
+}
+
+@media screen and (max-width: 639px) {
+  .report-metrics > a:last-child {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: 74px minmax(0, 1fr);
+    column-gap: .75rem;
+    text-align: start;
+  }
+  .report-metrics > a:last-child > :first-child { grid-row: 1 / 3; }
+  .report-metrics > a:last-child > :nth-child(2) { align-self: end; margin-top: 0; }
+  .report-metrics > a:last-child > :last-child { align-self: start; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -62,8 +144,24 @@
 @media print {
   @page {
     size: A4 portrait;
-    margin: 10mm 10mm;
+    margin: 11mm 11mm 14mm;
+    @bottom-right {
+      content: counter(page) " / " counter(pages);
+      font: 8pt sans-serif;
+      color: #475569;
+    }
   }
+
+  .report-masthead { border-top: 2.5pt solid #263f5d; }
+  .report-title { font-size: 18pt; }
+  .verdict-title { font-size: 13pt; }
+  .report-metrics { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .report-metrics > a { padding: 5pt 2pt; }
+  .inspection-report section[id] > div:first-child {
+    break-inside: avoid-page;
+    break-after: avoid-page;
+  }
+  #section-seo > div:first-child { display: block; }
 
   *, *::before, *::after {
     -webkit-print-color-adjust: exact !important;
