@@ -1,3 +1,5 @@
+import { SaxesParser } from 'saxes';
+import { assetState } from './assetStatus.ts';
 import * as cheerio from 'cheerio';
 import type {
   HeadingItem,
@@ -209,13 +211,64 @@ export function summarizeSeoChecks(seoChecks: SeoCheckItem[]): SeoSummary {
     pass,
     warn,
     fail,
-    total: seoChecks.length,
+    total: pass + warn + fail,
     criticalPass,
     criticalIssues,
-    criticalTotal: critical.length,
+    criticalTotal: critical.filter(c => c.status !== 'info').length,
     recommendedPass,
     recommendedHints,
-    recommendedTotal: recommended.length,
+    recommendedTotal: recommended.filter(c => c.status !== 'info').length,
+  };
+}
+
+function schemaTypedNode(node: unknown, inherited = false): boolean {
+  if (Array.isArray(node)) return node.some(item => schemaTypedNode(item, inherited));
+  if (!node || typeof node !== 'object') return false;
+  const obj = node as Record<string, unknown>;
+  const schemaUrl = (v: unknown) => typeof v === 'string' && /^https?:\/\/(?:www\.)?schema\.org\/?$/i.test(v);
+  const context = obj['@context'];
+  const contexts = Array.isArray(context) ? context : [context];
+  const schema = context === undefined ? inherited : contexts.some(c => schemaUrl(c) ||
+    (c && typeof c === 'object' && schemaUrl(c['@vocab'])));
+  const types = Array.isArray(obj['@type']) ? obj['@type'] : [obj['@type']];
+  return types.some(type => typeof type === 'string' && (schema && /^[A-Za-z][\w-]*$/.test(type) ||
+    /^https?:\/\/schema\.org\/[A-Za-z][\w-]*$/.test(type))) || schemaTypedNode(obj['@graph'], schema);
+}
+
+function indexability(directives: { agent: string; value: string }[], header: string | null, manual: boolean): SeoCheckItem {
+  const rules = [...directives];
+  let agent = 'robots';
+  for (const field of (header ?? '').split(',')) {
+    let value = field.trim().toLowerCase();
+    const prefix = /^([\w*-]+)\s*:\s*(.*)$/.exec(value);
+    if (prefix && !['max-snippet', 'max-image-preview', 'max-video-preview', 'unavailable_after'].includes(prefix[1])) {
+      agent = prefix[1] === '*' ? 'robots' : prefix[1];
+      value = prefix[2];
+    }
+    if (value) rules.push({ agent, value });
+  }
+  const excluded = new Set<string>();
+  const snippets = new Set<string>();
+  const images = new Set<string>();
+  for (const rule of rules) {
+    const tokens = rule.value.toLowerCase().replace(/\s*:\s*/g, ':').split(/[,\s]+/);
+    if (tokens.includes('noindex') || tokens.includes('none')) excluded.add(rule.agent);
+    if (tokens.includes('max-image-preview:none')) images.add(rule.agent);
+    if (tokens.includes('nosnippet') || tokens.includes('max-snippet:0')) snippets.add(rule.agent);
+  }
+  const universal = excluded.has('robots');
+  const affected = [...excluded].join('・');
+  const evidence = rules.map(r => r.agent + ': ' + r.value).join(' / ');
+  return {
+    id: 'indexability', priority: 'critical', category: 'index', label: '検索登録・抜粋の指示',
+    status: universal ? 'fail' : excluded.size || snippets.size ? 'warn' : 'pass',
+    observed: evidence || '解析した範囲に noindex 指定なし',
+    guidance: (universal ? '共通の noindex / none 指定があります。検索に公開する意図がある場合は設定を確認してください。'
+      : excluded.size ? affected + ' 宛ての登録制限です。各サービスが対応する指示と公開方針を確認してください。'
+      : snippets.size ? [...snippets].join('・') + ' 宛ての抜粋制限があります。登録拒否は検出されませんでした。'
+      : images.size ? [...images].join('・') + ' 宛てに画像プレビューを非表示にする指定があります。検索登録を拒否する指示は見つかりませんでした。'
+      : '解析した指示には検索登録を拒否する指定が見つかりませんでした。') +
+      (manual ? ' HTTP ヘッダーは未計測です。' : ''),
   };
 }
 
@@ -223,6 +276,7 @@ export function analyzeHtmlDocument(params: {
   html: string;
   finalUrl: string;
   xRobotsTag: string | null;
+  manual?: boolean;
 }): {
   meta: PageMetaSummary;
   seoChecks: SeoCheckItem[];
@@ -235,7 +289,7 @@ export function analyzeHtmlDocument(params: {
     items: JsonLdItem[];
   };
 } {
-  const $ = cheerio.load(params.html);
+  const $ = cheerio.load(params.html, { scriptingEnabled: false });
 
   const getAllMetaContents = (attr: 'name' | 'property', target: string): string[] => {
     const lowerTarget = target.toLowerCase();
@@ -277,27 +331,15 @@ export function analyzeHtmlDocument(params: {
     }
   });
 
-  const metaRobotsDirectList = getAllMetaContents('name', 'robots');
-  const metaGooglebotList = getAllMetaContents('name', 'googlebot');
-  const aiMetaDirectives: string[] = [];
-  for (const botMetaName of ['oai-searchbot', 'perplexitybot', 'gptbot', 'claudebot', 'google-extended']) {
-    const vals = getAllMetaContents('name', botMetaName);
-    if (vals.length > 0) {
-      aiMetaDirectives.push(`${botMetaName}: ${vals.join(', ')}`);
-    }
-  }
-  const metaRobotsDirect = metaRobotsDirectList.length > 0 ? metaRobotsDirectList.join(', ') : null;
-  const metaGooglebot = metaGooglebotList.length > 0 ? metaGooglebotList.join(', ') : null;
-  const metaRobots = [
-    metaRobotsDirect,
-    metaGooglebot ? `googlebot: ${metaGooglebot}` : null,
-    ...aiMetaDirectives,
-  ]
-    .filter(Boolean)
-    .join(' / ') || null;
+  const directives = ['robots', 'googlebot', 'googlebot-news', 'bingbot', 'oai-searchbot', 'perplexitybot',
+    'claude-searchbot', 'gptbot', 'claudebot', 'google-extended'].flatMap(agent =>
+      getAllMetaContents('name', agent).map(value => ({ agent, value })));
+  const metaRobots = directives.map(d => d.agent === 'robots' ? d.value : d.agent + ': ' + d.value).join(' / ') || null;
   const htmlLang = $('html').attr('lang')?.trim() ?? null;
   const viewport = getMetaContent('name', 'viewport');
 
+  const ogType = getMetaContent('property', 'og:type', 'name');
+  const ogUrl = getMetaContent('property', 'og:url', 'name');
   const ogTitle = getMetaContent('property', 'og:title', 'name');
   const ogDescription = getMetaContent('property', 'og:description', 'name');
   const ogImage = getMetaContent('property', 'og:image', 'name');
@@ -313,6 +355,9 @@ export function analyzeHtmlDocument(params: {
     }
   });
   const h1Count = $('h1').length;
+  const namedH1 = $('h1').filter((_, el) => Boolean($(el).text().trim() || $(el).attr('aria-label')?.trim() || $(el).find('img[alt]').toArray().some(img => $(img).attr('alt')?.trim()))).length;
+  const mobileViewport = /(?:^|[,;])\s*width\s*=\s*device-width\s*(?:$|[,;])/i.test(viewport ?? '');
+  const otherFormats = [ $('[itemscope][itemtype*="schema.org"]').length && 'Microdata', $('[typeof]').length && 'RDFa'].filter(Boolean);
 
   let imageTotal = 0;
   let imageWithAlt = 0;
@@ -349,6 +394,7 @@ export function analyzeHtmlDocument(params: {
       jsonLdItems.push({
         index: ldIndex,
         valid: true,
+        schemaTyped: schemaTypedNode(parsed),
         types: Array.from(localTypes),
         hasAuthor: hasNestedKey(parsed, 'author') || hasNestedKey(parsed, 'publisher'),
         hasDatePublished: hasNestedKey(parsed, 'datePublished'),
@@ -380,13 +426,16 @@ export function analyzeHtmlDocument(params: {
   const scriptCount = $('script[src]').length;
 
   // No-JS raw text extraction on the same parsed DOM
-  $('script, style, noscript, svg, template, iframe').remove();
+  $('script, style, svg, template, iframe, [hidden]').remove();
+  $('[style]').filter((_, el) => /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\s*(?:!important\s*)?(?:;|$)/i.test($(el).attr('style') ?? '')).remove();
   const rawVisibleText = ($('body').length ? $('body').text() : $.root().text())
     .replace(/\s+/g, ' ')
     .trim();
 
   // Extract main-content text excluding chrome (header/nav/footer/aside) to avoid SPA false-greens
-  const primaryRegions = $('main, article, [role="main"]');
+  $('nav, footer, aside, body > header').remove();
+  const mainSelector = 'main, article, [role="main"]';
+  const primaryRegions = $(mainSelector).filter((_, el) => $(el).parents(mainSelector).length === 0);
   let mainVisibleText = '';
   if (primaryRegions.length > 0) {
     mainVisibleText = primaryRegions
@@ -396,7 +445,7 @@ export function analyzeHtmlDocument(params: {
       .replace(/\s+/g, ' ')
       .trim();
   } else {
-    $('header, nav, footer, aside').remove();
+    $('header').remove();
     mainVisibleText = ($('body').length ? $('body').text() : $.root().text())
       .replace(/\s+/g, ' ')
       .trim();
@@ -410,21 +459,10 @@ export function analyzeHtmlDocument(params: {
   const textToHtmlRatio =
     htmlByteLength > 0 ? Math.round((textByteLength / htmlByteLength) * 1000) / 10 : 0;
 
-  let suspectedClientOnlySpa = false;
-  let spaReason: string | null = null;
-  if (visibleCharCount < 140 && (hasSpaMount || scriptCount >= 2)) {
-    suspectedClientOnlySpa = true;
-    spaReason =
-      '素のHTMLに含まれる本文テキストが極端に少なく、JavaScript実行後に描画されるSPA構造の可能性があります。JSを実行しないAI検索ボットには本文がほとんど読まれない場合があります。';
-  } else if (mainContentCharCount < 80 && (hasSpaMount || scriptCount >= 2)) {
-    suspectedClientOnlySpa = true;
-    spaReason =
-      'ヘッダーやフッター等の周辺テキストは存在しますが、メイン領域（本文）の初期HTMLテキストが極端に少ない状態です。本文がJavaScriptで後から描画されている可能性があります。';
-  } else if (visibleCharCount < 60 && htmlByteLength > 3000) {
-    suspectedClientOnlySpa = true;
-    spaReason =
-      'HTMLサイズに対して初期テキストが非常に少ない状態です。サーバーサイドレンダリング（SSR）や静的出力になっているか確認をおすすめします。';
-  }
+  const suspectedClientOnlySpa = mainContentCharCount < 80 && (hasSpaMount && scriptCount > 0 || scriptCount >= 2);
+  const spaReason = suspectedClientOnlySpa
+    ? '初期HTMLの本文が少なく、描画用のスクリプトがあります。ブラウザーで表示される本文と比べてください。'
+    : null;
 
   const rawText: RawTextAnalysis = {
     visibleCharCount,
@@ -438,10 +476,6 @@ export function analyzeHtmlDocument(params: {
   };
 
   // Build factual SEO checklist separated by critical vs recommended priority
-  const globalRobotsCombined = `${metaRobotsDirect ?? ''} ${metaGooglebot ?? ''} ${params.xRobotsTag ?? ''}`.toLowerCase();
-  const hasNoIndex = /\bnoindex\b|\bnone\b/i.test(globalRobotsCombined);
-  const hasSnippetRestrict = /\bnosnippet\b|\bmax-snippet\s*:\s*0\b/i.test(globalRobotsCombined);
-  const hasAiBotMetaNoIndex = aiMetaDirectives.some((d) => /\bnoindex\b|\bnone\b/i.test(d));
   const isHttps = params.finalUrl.startsWith('https://');
 
   // Evaluate canonical validity and self-referencing match
@@ -449,13 +483,21 @@ export function analyzeHtmlDocument(params: {
     try {
       const u = new URL(raw);
       if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
-      const cleanPath = u.pathname.length > 1 ? u.pathname.replace(/\/+$/, '') : '/';
-      return `${u.protocol}//${u.host.toLowerCase()}${cleanPath}${u.search}`;
+      u.hash = '';
+      return u.href;
     } catch {
       return null;
     }
   };
 
+  let resolvedCanonical: string | null = null;
+  if (canonical) {
+    try {
+      const declaredBase = $('base[href]').first().attr('href');
+      const base = declaredBase ? new URL(declaredBase, params.finalUrl || undefined).href : params.finalUrl;
+      resolvedCanonical = normalizeComparableUrl(new URL(canonical, base || undefined).href);
+    } catch { /* Invalid base or canonical URL. */ }
+  }
   let canonicalStatus: 'pass' | 'warn' = 'warn';
   let canonicalObserved = canonical ? canonical : '未設定';
   let canonicalGuidance =
@@ -469,8 +511,11 @@ export function analyzeHtmlDocument(params: {
       canonicalStatus = 'warn';
       canonicalObserved = `${canonical}（相対パスまたは不正なURL）`;
       canonicalGuidance =
-        'canonical は https:// から始まる完全な絶対URLで指定することが推奨されます。';
-    } else if (normFinal && normCanonical !== normFinal) {
+        '正規URLには絶対URLを推奨します。指定先を意図どおり解決できるか確認してください。';
+    } else if (!normFinal) {
+      canonicalObserved = canonical;
+      canonicalGuidance = '想定URLが未入力のため、自己参照かは確認できません。';
+    } else if (normCanonical !== normFinal) {
       canonicalStatus = 'warn';
       canonicalObserved = `別URLを指定中：${canonical}`;
       canonicalGuidance =
@@ -482,19 +527,14 @@ export function analyzeHtmlDocument(params: {
     }
   }
 
-  // Evaluate OGP completeness and og:image absolute URL format
-  const ogImageIsAbsolute = ogImage ? /^https?:\/\//i.test(ogImage) : false;
-  const ogpComplete = Boolean(ogTitle && ogDescription && ogImage && ogImageIsAbsolute);
-  const ogpObserved = [
-    `og:title=${ogTitle ? '有' : '無'}`,
-    `og:description=${ogDescription ? '有' : '無'}`,
-    `og:image=${ogImage ? (ogImageIsAbsolute ? '有' : '相対パス') : '無'}`,
-  ].join(' / ');
-  const ogpGuidance = ogpComplete
-    ? 'X・LINE・Slack等でリンク共有した際にカード表示される基本タグが揃っています。'
-    : ogImage && !ogImageIsAbsolute
-      ? 'og:image が相対パスになっています。XやLINEのシェアカードで画像が表示されないことがあるため、https:// から始まる絶対URLにしてください。'
-      : 'og:title / og:description / og:image を揃えるとSNS・チャット共有時の視認性が高まります。';
+  const httpUrl = (value: string | null) => {
+    try { return !!value && /^https?:$/.test(new URL(value).protocol); } catch { return false; }
+  };
+  const ogpComplete = Boolean(ogTitle && ogType && httpUrl(ogImage) && httpUrl(ogUrl));
+  const ogpObserved = [ ['title', ogTitle], ['type', ogType], ['url', ogUrl], ['image', ogImage] ]
+    .map(([key, val]) => 'og:' + key + '=' + (!val ? '無' : ['url', 'image'].includes(key!) && !httpUrl(val) ? '相対パスまたは不正なURL' : '有')).join(' / ');
+  const ogpGuidance = ogpComplete ? 'Open Graph の基本4項目を確認しました。各サービスでの実際の表示は未計測です。'
+    : 'og:title・og:type・og:image・og:url を確認してください。画像とページには絶対URLを指定します。og:description は任意です。';
 
   const seoChecks: SeoCheckItem[] = [
     {
@@ -502,33 +542,12 @@ export function analyzeHtmlDocument(params: {
       priority: 'critical',
       category: 'index',
       label: 'HTTPS暗号化通信',
-      status: isHttps ? 'pass' : 'fail',
-      observed: isHttps ? 'HTTPSで配信中' : 'HTTP（非暗号化）で配信',
-      guidance: isHttps
-        ? '常時SSL化されています。'
-        : 'HTTPSへのリダイレクト設定を推奨します。',
+      status: params.manual ? 'info' : isHttps ? 'pass' : 'warn',
+      observed: params.manual ? '未計測（貼り付け診断）' : isHttps ? 'このURLにHTTPSで到達' : 'このURLにHTTPで到達',
+      guidance: params.manual ? '想定URLから実際の通信方式や転送設定は確認できません。'
+        : isHttps ? '取得したページの最終URLはHTTPSです。' : 'このURLのHTTPS配信と転送設定を確認してください。',
     },
-    {
-      id: 'indexability',
-      priority: 'critical',
-      category: 'index',
-      label: 'インデックス許可（noindex未設定）',
-      status: hasNoIndex ? 'fail' : hasSnippetRestrict || hasAiBotMetaNoIndex ? 'warn' : 'pass',
-      observed: hasNoIndex
-        ? `noindexを検出（${[metaRobots, params.xRobotsTag].filter(Boolean).join(' / ')}）`
-        : hasSnippetRestrict || hasAiBotMetaNoIndex
-          ? `制限指定あり（${[metaRobots, params.xRobotsTag].filter(Boolean).join(' / ')}）`
-          : metaRobots || params.xRobotsTag
-            ? `制限なし（${[metaRobots, params.xRobotsTag].filter(Boolean).join(' / ')}）`
-            : 'noindex指定なし（インデックス許可）',
-      guidance: hasNoIndex
-        ? 'noindexが設定されているため、検索エンジンやAI検索に表示されません。公開ページなら解除してください。'
-        : hasSnippetRestrict
-          ? 'nosnippet / max-snippet:0 が指定されています。検索結果やAI概要での抜粋表示が抑制されるため意図どおりか確認してください。'
-          : hasAiBotMetaNoIndex
-            ? '特定のAIボット宛てにメタタグで noindex が指定されています。意図した設定かご確認ください。'
-            : 'ページ単位のインデックス拒否設定は見つかりませんでした。',
-    },
+    indexability(directives, params.xRobotsTag, !!params.manual),
     {
       id: 'title',
       priority: 'critical',
@@ -545,36 +564,31 @@ export function analyzeHtmlDocument(params: {
       guidance: !title
         ? 'ページの主題を示す<title>タグを設定してください。'
         : title.length > 65
-          ? 'やや長めです。検索結果では約30〜60文字で省略されることがあります。'
+          ? 'CrawlLensの編集目安より長めです。検索結果で表示される長さは端末の幅によります。'
           : title.length < 10
             ? 'やや短めです。ページ内容が具体的に伝わる語句を含めると親切です。'
-            : '適切な長さで設定されています。',
+            : 'CrawlLensの文字数の目安に収まっています。',
     },
     {
       id: 'h1',
       priority: 'critical',
       category: 'structure',
       label: 'H1見出し構造',
-      status: h1Count === 1 ? 'pass' : h1Count === 0 ? 'fail' : 'warn',
-      observed: h1Count === 0 ? 'H1なし' : `H1が${h1Count}個（H1〜H3計${headings.length}個）`,
-      guidance:
-        h1Count === 1
-          ? '主見出しH1が1つに整理されています。'
-          : h1Count === 0
-            ? 'ページの主題を表す<h1>見出しがありません。検索ボットやAIの主題把握のため設置をおすすめします。'
-            : '<h1>が複数存在します。ページ主題1つに絞ると階層がより明確になります。',
+      status: h1Count > 0 && namedH1 === h1Count ? 'pass' : 'warn',
+      observed: 'H1 ' + h1Count + '個（テキストまたは名前あり ' + namedH1 + '個）',
+      guidance: !h1Count || namedH1 < h1Count ? '主題を読み取れる見出しがあるか確認してください。' : '見出しに名前があります。見出しの理想個数は決まっていません。',
     },
     {
       id: 'no-js-text',
       priority: 'critical',
       category: 'structure',
-      label: 'JavaScriptなしでの本文読み取り（AIボット耐性）',
-      status: suspectedClientOnlySpa ? 'fail' : mainContentCharCount >= 120 ? 'pass' : 'warn',
+      label: '初期HTMLのメイン本文',
+      status: suspectedClientOnlySpa && !mainContentCharCount ? 'fail' : !suspectedClientOnlySpa && mainContentCharCount >= 120 ? 'pass' : 'warn',
       observed: `メイン本文 ${mainContentCharCount.toLocaleString('ja-JP')}文字（ページ全体 ${visibleCharCount.toLocaleString('ja-JP')}文字・比率 ${textToHtmlRatio}%）`,
       guidance: suspectedClientOnlySpa
         ? spaReason ?? 'SSRまたは静的HTML出力の検討をおすすめします。'
         : mainContentCharCount >= 120
-          ? 'JavaScriptを実行しないクローラーでも初期HTMLからメイン本文テキストを読み取れる状態です。'
+          ? '初期HTMLから抽出した本文がCrawlLensの目安（120文字）に達しています。'
           : '初期HTMLのメイン本文テキストが少なめです。重要な説明文が画像内文字やJS遅延描画になっていないか確認してください。',
     },
     {
@@ -591,10 +605,10 @@ export function analyzeHtmlDocument(params: {
       guidance: !description
         ? '必須ではありませんが、要約文を設定すると検索結果や引用時の文脈把握に役立ちます。'
         : description.length > 170
-          ? '長めのため検索スニペットで後半が省略される場合があります（目安60〜160文字）。'
+          ? 'CrawlLensの編集目安より長めです。Googleは検索語と端末に応じて抜粋を選びます。'
           : description.length < 50
-            ? '短めです。ページの要点を60〜160文字程度でまとめると親切です。'
-            : '読みやすい長さで設定されています。',
+            ? 'CrawlLensの編集目安より短めです。ページの要点が伝わるか確認してください。'
+            : 'CrawlLensの文字数の目安に収まっています。',
     },
     {
       id: 'canonical',
@@ -610,12 +624,9 @@ export function analyzeHtmlDocument(params: {
       priority: 'recommended',
       category: 'structure',
       label: '言語宣言（lang）とモバイル対応（viewport）',
-      status: htmlLang && viewport ? 'pass' : 'warn',
-      observed: `lang="${htmlLang ?? '未設定'}" / viewport: ${viewport ? 'あり' : '未設定'}`,
-      guidance:
-        htmlLang && viewport
-          ? '言語指定とモバイルビューポートが適切に設定されています。'
-          : '<html lang="ja"> と <meta name="viewport"> を揃えるとモバイル表示と言語判定が安定します。',
+      status: htmlLang && mobileViewport ? 'pass' : 'warn',
+      observed: 'lang=' + (htmlLang || '未設定') + ' / viewport=' + (viewport || '未設定'),
+      guidance: 'lang は読み上げなどに使う言語宣言です。' + (mobileViewport ? '端末幅の指定があります。' : '端末幅に合わせた表示になるか確認してください。') + '実際のレイアウトは未計測です。',
     },
     {
       id: 'ogp',
@@ -630,23 +641,13 @@ export function analyzeHtmlDocument(params: {
       id: 'structured-data',
       priority: 'recommended',
       category: 'structure',
-      label: '構造化データ（JSON-LD / Schema.org）',
-      status:
-        jsonLdItems.length === 0
-          ? 'warn'
-          : jsonLdItems.every((i) => i.valid)
-            ? 'pass'
-            : 'fail',
-      observed:
-        jsonLdItems.length === 0
-          ? '未検出'
-          : `${jsonLdItems.length}件検出（${Array.from(allTypes).slice(0, 4).join(', ') || '型未指定'}）`,
-      guidance:
-        jsonLdItems.length === 0
-          ? '必須ではありませんが、Organization / Article / FAQPage 等のJSON-LDがあるとロボットが著者や更新日を正確に解釈しやすくなります。'
-          : jsonLdItems.every((i) => i.valid)
-            ? '有効なJSON-LDが設置されています。'
-            : '構文エラーを含むJSON-LDがあります。修正してください。',
+      label: '構造化データの形式と型',
+      status: jsonLdItems.some(i => !i.valid) ? 'fail' : jsonLdItems.length
+        ? jsonLdItems.every(i => i.schemaTyped) ? 'pass' : 'warn' : otherFormats.length ? 'info' : 'warn',
+      observed: ['JSON-LD ' + jsonLdItems.length + '件', ...allTypes, ...otherFormats].join(' / '),
+      guidance: jsonLdItems.some(i => !i.valid) ? 'JSON-LD の構文または値の形式を確認してください。'
+        : jsonLdItems.length && !jsonLdItems.every(i => i.schemaTyped) ? 'Schema.org の型・コンテキストを特定できないブロックがあります。'
+        : '検出した形式を表示しています。型別の必須属性・内容の正しさ・リッチリザルトへの適格性は個別に確認してください。',
     },
   ];
 
@@ -659,10 +660,13 @@ export function analyzeHtmlDocument(params: {
       description,
       descriptionLength: description.length,
       canonical,
+      resolvedCanonical,
       metaRobots,
       xRobotsTag: params.xRobotsTag,
       htmlLang,
       viewport,
+      ogType,
+      ogUrl,
       ogTitle,
       ogDescription,
       ogImage,
@@ -692,6 +696,8 @@ export function analyzeLlmsTxt(params: {
   contentType: string;
   rawText: string;
   fullTxtFound: boolean;
+  manual?: boolean;
+  truncated?: boolean;
 }): LlmsTxtAnalysis {
   const trimmed = params.rawText.trim();
   const isHtmlFallback =
@@ -700,34 +706,41 @@ export function analyzeLlmsTxt(params: {
       /^<!doctype html/i.test(trimmed) ||
       /^<html[\s>]/i.test(trimmed));
 
-  if (!params.found || isHtmlFallback) {
+  if (!params.found || isHtmlFallback || params.truncated) {
+    const state = params.truncated ? 'unknown' : isHtmlFallback ? 'invalid' : assetState({found: false, httpStatus: params.httpStatus}, params.manual);
     return {
       url: params.url,
       found: false,
       httpStatus: params.httpStatus,
       isLikelyHtmlFallback: isHtmlFallback,
+      state,
       fullTxtFound: params.fullTxtFound,
       title: null,
       summaryLine: null,
       linkCount: 0,
       byteLength: 0,
       rawSnippet: '',
-      note: isHtmlFallback
-        ? '/llms.txt にアクセスすると通常のHTMLページ（SPAフォールバック等）が返されました。実質的に未設置です。なお llms.txt は任意の新興規格であり必須ではありません。'
-        : '未設置です。llms.txt はAIエージェント向けにサイト構造を案内する任意の新興規格（必須ではありません）ですが、ドキュメントや主要記事を整理して置くと開発者系AIから参照されやすくなります。',
+      note: state === 'unknown' ? '応答または全文を取得できず、設置状況は判定できません。'
+        : state === 'invalid' ? '確認先がHTMLを返しました。llms.txt の内容は確認できません。'
+        : state === 'unmeasured' ? 'llms.txt は未入力です。' : '確認したURLにファイルはありません。llms.txt は任意の提案です。',
     };
   }
 
   const lines = trimmed.replace(/\r\n/g, '\n').split('\n');
   const titleLine = lines.find((l) => /^#\s+/.test(l))?.replace(/^#\s+/, '').trim() ?? null;
   const summaryLine = lines.find((l) => /^>\s+/.test(l))?.replace(/^>\s+/, '').trim() ?? null;
-  const linkMatches = trimmed.match(/\[[^\]]+\]\(https?:\/\/[^)]+\)/g) ?? [];
+  const baseLine = lines.find(l => /^Base URL:\s*https?:\/\//i.test(l))?.replace(/^Base URL:\s*/i, '').trim();
+  const base = baseLine ? baseLine.replace(/\/?$/, '/') : params.url;
+  const linkMatches = [...trimmed.matchAll(/\[[^\]\n]+\]\(<?([^\s)>]+)>?(?:\s+["'][^)]*["'])?\)/g)].filter(match => {
+    try { return /^https?:$/.test(new URL(match[1], base).protocol); } catch { return false; }
+  });
 
   return {
     url: params.url,
     found: true,
     httpStatus: params.httpStatus,
     isLikelyHtmlFallback: false,
+    state: titleLine ? 'found' : 'invalid',
     fullTxtFound: params.fullTxtFound,
     title: titleLine,
     summaryLine,
@@ -735,46 +748,56 @@ export function analyzeLlmsTxt(params: {
     byteLength: new TextEncoder().encode(trimmed).byteLength,
     rawSnippet: trimmed.slice(0, 1800),
     note: titleLine
-      ? `有効なMarkdown形式の llms.txt を検出しました（リンク ${linkMatches.length} 件）。`
-      : 'llms.txt は設置されていますが、仕様推奨の「# サイト名」見出しが見当たりませんでした。',
+      ? `見出しとリンクを確認しました（リンク ${linkMatches.length} 件）。`
+      : 'llms.txt は設置されていますが、提案で必須の「# サイト名」見出しが見当たりませんでした。',
   };
 }
 
 export function analyzeSitemapXml(params: {
-  url: string;
-  found: boolean;
-  httpStatus: number | null;
-  rawText: string;
-  source: 'robots.txt' | 'default-path';
+  url: string; found: boolean; httpStatus: number | null; rawText: string;
+  source: 'robots.txt' | 'default-path'; truncated?: boolean;
 }): SitemapAnalysis {
-  if (!params.found) {
-    return {
-      url: params.url,
-      found: false,
-      httpStatus: params.httpStatus,
-      isXml: false,
-      urlEntryCount: 0,
-      source: params.source,
-    };
-  }
-  const isXml = /<(?:[a-z0-9_-]+:)?(?:urlset|sitemapindex)(?:\s|>)/i.test(params.rawText);
-  if (!isXml) {
-    return {
-      url: params.url,
-      found: false,
-      httpStatus: params.httpStatus,
-      isXml: false,
-      urlEntryCount: 0,
-      source: params.source,
-    };
-  }
-  const locMatches = params.rawText.match(/<(?:[a-z0-9_-]+:)?loc(?:\s[^>]*)?>/gi) ?? [];
-  return {
-    url: params.url,
-    found: true,
-    httpStatus: params.httpStatus,
-    isXml: true,
-    urlEntryCount: locMatches.length,
-    source: params.source,
+  const result: SitemapAnalysis = {
+    url: params.url, found: false, httpStatus: params.httpStatus, source: params.source, isXml: false,
+    urlEntryCount: 0, sitemapEntryCount: 0, state: assetState({ found: false, httpStatus: params.httpStatus }),
   };
+  if (!params.found || params.truncated) return result;
+  const parser = new SaxesParser({ xmlns: true });
+  const stack: string[] = [];
+  let root = '', rootNamespace = '', text = '', inLoc = false, entryLocs = 0, count = 0;
+  parser.on('doctype', () => { throw new Error('Unsupported sitemap document type'); });
+  parser.on('opentag', tag => {
+    if (!stack.length) {
+      root = tag.local;
+      rootNamespace = tag.uri;
+      if (!['urlset', 'sitemapindex'].includes(root) || (rootNamespace && rootNamespace !== 'http://www.sitemaps.org/schemas/sitemap/0.9')) throw new Error('Invalid sitemap root');
+    }
+    const name = tag.uri === rootNamespace ? tag.local : '';
+    stack.push(name);
+    if (stack.length === 2) entryLocs = 0;
+    if (stack.length === 3 && stack[1] === (root === 'urlset' ? 'url' : 'sitemap') && name === 'loc') {
+      text = '';
+      inLoc = true;
+    }
+    if (inLoc && stack.length > 3) throw new Error('Invalid loc element');
+  });
+  parser.on('text', value => { if (inLoc) text += value; });
+  parser.on('cdata', value => { if (inLoc) text += value; });
+  parser.on('closetag', () => {
+    if (inLoc && stack.length === 3) {
+      if (!/^https?:$/.test(new URL(text.trim()).protocol) || ++entryLocs !== 1) throw new Error('Invalid sitemap URL');
+      inLoc = false;
+      count++;
+    }
+    if (stack.length === 2 && stack[1] === (root === 'urlset' ? 'url' : 'sitemap') && entryLocs !== 1) throw new Error('Missing loc');
+    stack.pop();
+  });
+  try {
+    parser.write(params.rawText).close();
+    if (!count) return { ...result, state: 'invalid' };
+    return { ...result, found: true, isXml: true, state: 'found',
+      urlEntryCount: root === 'urlset' ? count : 0, sitemapEntryCount: root === 'sitemapindex' ? count : 0 };
+  } catch {
+    return { ...result, state: 'invalid' };
+  }
 }

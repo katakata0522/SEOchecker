@@ -1,3 +1,5 @@
+import { assetLabels, llmsLabel, sitemapLabel } from '../shared/assetStatus';
+import { historicalNote, isCurrentReport, reportTargetLabel } from '../shared/reportVersion';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import {
@@ -39,7 +41,7 @@ import type {
 } from '../shared/types';
 import { getBotGuideHref } from '../shared/botGuides';
 import { buildPdfDocumentTitle } from '../shared/reportShare';
-import { formatBotCount, robotsEvidenceNote } from '../shared/robotsParser';
+import { botPolicyNote, formatBotCount, robotsEvidenceNote } from '../shared/robotsParser';
 import {
   buildPriorityActions,
   buildThresholdMetrics,
@@ -199,6 +201,7 @@ function BotRow({
       </div>
       <div className="space-y-1 text-[13px] leading-[1.65] text-slate-700 md:col-span-4">
         <div>{bot.note}</div>
+        <p className="text-xs leading-relaxed text-slate-600">{botPolicyNote(bot.userAgent)}</p>
         <a
           href={guideHref}
           onClick={handleOpenGuide}
@@ -218,10 +221,10 @@ const SEO_PLAIN_HINTS: Record<string, string> = {
   indexability: '検索結果への掲載を拒否していないか',
   title: '検索結果やブラウザタブに出るページ名',
   h1: 'ページのいちばん大きな主題タイトル',
-  'no-js-text': 'AIボットが最初に読めるメイン本文の量',
+  'no-js-text': '初期HTMLから抽出した本文量',
   description: '検索結果の下に出る短い紹介文',
   canonical: '重複ページがあるときの代表URL指定',
-  'lang-viewport': '日本語指定とスマホ画面幅への対応',
+  'lang-viewport': '文書の言語と端末幅の指定',
   ogp: 'LINE・X・Slack共有時の画像と説明文',
   'structured-data': '著者や更新日を機械へ伝える名札',
 };
@@ -278,7 +281,7 @@ function SeoCheckRow({
             )}
             {showPriorityMeta && (
               <div className="mt-0.5 text-[11.5px] font-medium text-slate-500">
-                {item.priority === 'critical' ? '必須の基本項目' : '推奨・加点項目'}
+                {item.priority === 'critical' ? '基本項目' : '補助項目'}
               </div>
             )}
           </div>
@@ -329,7 +332,7 @@ function SeoCheckRow({
                 </span>
                 {showPriorityMeta && (
                   <span className="text-[11px] font-medium text-slate-500">
-                    {item.priority === 'critical' ? '必須' : '推奨'}
+                    {item.priority === 'critical' ? '基本' : '補助'}
                   </span>
                 )}
               </div>
@@ -666,14 +669,14 @@ export function InspectionReportView({
       role: 'search' as BotRole,
       title: '従来の検索',
       hint: 'Google・Bingの通常検索',
-      stat: formatBotCount(searchAllowed, searchTotal, ' 許可'),
+      stat: formatBotCount(searchAllowed, searchTotal, ' 許可指定'),
       tone: searchBlocked ? 'text-red-700' : 'text-emerald-700',
     },
     {
       role: 'ai-search' as BotRole,
       title: 'AI検索・引用',
       hint: 'ChatGPT検索等の出典表示',
-      stat: formatBotCount(aiSearchAllowed, aiSearchTotal, ' 許可'),
+      stat: formatBotCount(aiSearchAllowed, aiSearchTotal, ' 許可指定'),
       tone: report.robots.summary.hasAccidentalAiSearchBlock
         ? 'text-red-700'
         : 'text-emerald-700',
@@ -682,17 +685,35 @@ export function InspectionReportView({
       role: 'ai-user' as BotRole,
       title: 'チャットURL参照',
       hint: '利用者がURLを貼った時',
-      stat: formatBotCount(report.robots.summary.aiUserAllowed, report.robots.summary.aiUserTotal, ' 許可'),
+      stat: formatBotCount(report.robots.summary.aiUserAllowed, report.robots.summary.aiUserTotal, ' 許可指定'),
       tone: 'text-slate-900',
     },
     {
       role: 'ai-training' as BotRole,
       title: 'AIの学習利用',
-      hint: 'モデル学習への利用制御',
-      stat: formatBotCount(aiTrainingBlocked, aiTrainingTotal, ' 拒否'),
+      hint: '学習・データ収集の指定',
+      stat: formatBotCount(aiTrainingBlocked, aiTrainingTotal, ' 拒否指定'),
       tone: 'text-slate-900',
     },
   ];
+
+  if (!isCurrentReport(report)) {
+    return (
+      <section className="space-y-4 rounded-xl border border-amber-300 bg-white p-6">
+        <h2 className="text-lg font-bold">以前の診断記録</h2>
+        <p>{historicalNote}</p>
+        <p className="break-all text-sm">{reportTargetLabel(report)} · {new Date(report.inspectedAt).toLocaleString('ja-JP')}</p>
+        <details className="text-sm">
+          <summary>当時の観測値を表示</summary>
+          <ul className="mt-2 space-y-1">{report.seoChecks.map(item => <li key={item.id}>{item.label}　{item.observed}</li>)}</ul>
+        </details>
+        <button type="button" className="rounded-lg bg-blue-700 px-4 py-2 text-white"
+          onClick={() => report.isManual ? onOpenManualModeForUrl?.(report.finalUrl) : onReinspectUrl?.(report.finalUrl)}>
+          {report.isManual ? 'コードを貼り付けて再診断' : '現在の基準で再診断'}
+        </button>
+      </section>
+    );
+  }
 
   return (
     <div className="inspection-report space-y-8 print-compact-space">
@@ -704,7 +725,7 @@ export function InspectionReportView({
               CrawlLens — SEO・AI検索クローラー技術診断レポート
             </div>
             <div className="report-title mt-1 text-slate-900">
-              {report.meta.title || report.finalUrl}
+              {report.meta.title || reportTargetLabel(report)}
             </div>
           </div>
           <div className="shrink-0 text-right font-mono text-[11px] text-slate-600 tabular-nums">
@@ -721,7 +742,7 @@ export function InspectionReportView({
         <div className="mt-2.5 flex flex-wrap items-baseline justify-between gap-2 text-[11px] text-slate-600">
           <div className="font-mono break-all">
             <span className="font-sans font-semibold text-slate-700">診断対象URL：</span>
-            {report.finalUrl}
+            {reportTargetLabel(report)}
           </div>
         </div>
       </div>
@@ -843,12 +864,12 @@ export function InspectionReportView({
               </div>
 
               <h1 className="report-title break-words text-slate-900">
-                {report.meta.title || report.finalUrl}
+                {report.meta.title || reportTargetLabel(report)}
               </h1>
 
               <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[13px] text-slate-500">
                 <span className="truncate print:whitespace-normal print:break-all font-mono max-w-full">
-                  {report.finalUrl}
+                  {reportTargetLabel(report)}
                 </span>
                 {!report.isDemo && !report.isManual && (
                   <div className="print-hidden inline-flex items-center gap-3.5 shrink-0">
@@ -1021,7 +1042,7 @@ export function InspectionReportView({
                         <span>
                           llms.txt：
                           <strong>
-                            {reportDiff.llmsChange === 'added' ? '未設置 → 設置済' : '設置済 → 未設置'}
+                            {reportDiff.llmsChange === 'added' ? '確認先に見つからず → 検出' : '検出 → 確認先に見つからず'}
                           </strong>
                         </span>
                       )}
@@ -1048,7 +1069,7 @@ export function InspectionReportView({
               <CircularGaugeKpi
                 label="従来検索ボット"
                 primaryText={searchAllowed === null ? '判定不能' : `${searchAllowed}/${searchTotal}`}
-                subLabel="Google・Bing の巡回許可"
+                subLabel="robots.txt 上の許可"
                 ratio={searchTotal ? (searchAllowed ?? 0) / searchTotal : 0}
                 tone={searchAllowed === null ? 'slate' : searchBlocked ? 'red' : 'emerald'}
                 unavailable={searchAllowed === null}
@@ -1057,7 +1078,7 @@ export function InspectionReportView({
               <CircularGaugeKpi
                 label="AI検索・引用ボット"
                 primaryText={aiSearchAllowed === null ? '判定不能' : `${aiSearchAllowed}/${aiSearchTotal}`}
-                subLabel={`学習ボット拒否：${formatBotCount(aiTrainingBlocked, aiTrainingTotal, '種')}`}
+                subLabel={`学習・データ利用の拒否指定：${formatBotCount(aiTrainingBlocked, aiTrainingTotal, '種')}`}
                 ratio={aiSearchTotal ? (aiSearchAllowed ?? 0) / aiSearchTotal : 0}
                 tone={aiSearchAllowed === null ? 'slate' : report.robots.summary.hasAccidentalAiSearchBlock ? 'red' : 'emerald'}
                 unavailable={aiSearchAllowed === null}
@@ -1065,7 +1086,7 @@ export function InspectionReportView({
               />
 
               <CircularGaugeKpi
-                label="必須の基本チェック"
+                label="基本チェック"
                 primaryText={
                   htmlUnavailable
                     ? '未計測'
@@ -1091,7 +1112,7 @@ export function InspectionReportView({
               />
 
               <CircularGaugeKpi
-                label="推奨・加点チェック"
+                label="補助チェック"
                 primaryText={
                   htmlUnavailable
                     ? '未計測'
@@ -1319,11 +1340,11 @@ export function InspectionReportView({
         <div className="flex flex-col gap-3 border-b border-slate-200/80 px-6 py-5 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <h2 className="text-[17px] font-bold text-slate-900">
-              1. 検索・AIボット別のアクセス可否（
+              1. 検索・AIボット別の指定（
               <TermTooltip termId="robots-txt">robots.txt</TermTooltip>）
             </h2>
             <p className="mt-1 text-[13.5px] leading-relaxed text-slate-600">
-              主要{report.robots.bots.length}種のボットを「役割ごと」に4分類し、このページを読み取れる設定か確認しています。
+              このURLに対する{report.robots.bots.length}種の robots.txt 上の指定を示します。利用者が依頼した取得や、収集済みデータの利用には提供元ごとの扱いがあります。実際の訪問・学習・引用は未計測です。
               <span className="print-hidden">下のカードをクリックすると役割で絞り込めます。</span>
             </p>
           </div>
@@ -1342,7 +1363,7 @@ export function InspectionReportView({
         {/* Human-Friendly Clickable 4-Role Overview Strip */}
         <div className="print-grid-4 print-avoid-break grid grid-cols-2 divide-x divide-y divide-slate-200/80 border-b border-slate-200/80 lg:grid-cols-4 lg:divide-y-0">
           {roleCards.map((card) => {
-            const active = botRoleFilter === card.role;
+            const active = effectiveBotRoleFilter === card.role;
             return (
               <button
                 key={card.role}
@@ -1378,12 +1399,12 @@ export function InspectionReportView({
 
         {report.robots.summary.hasAccidentalAiSearchBlock && (
           <div className="print-avoid-break border-b border-amber-200 bg-amber-50/80 px-6 py-4 text-[13.5px] leading-[1.75] text-amber-950">
-            <strong className="font-semibold">AI検索・引用ボットが拒否されています：</strong>
-            ChatGPT検索（OAI-SearchBot）やPerplexityBotなど、検索結果に出典リンクを載せるためのボットがブロック対象です。「AI学習だけ拒否して、AI検索は許可する」構成にしたい場合は、修正コード生成から専用テンプレートを作成できます。
+            <strong className="font-semibold">AI検索・引用ボットへの拒否指定があります。</strong>
+            このURLの対象は {report.robots.bots.filter(b => b.role === 'ai-search' && b.status === 'blocked').map(b => b.userAgent).join('・')} です。「AI学習だけ拒否して、AI検索は許可する」構成にしたい場合は、修正コード生成から専用テンプレートを作成できます。
           </div>
         )}
 
-        {!report.robots.found && (
+        {(!report.robots.found || report.robots.truncated) && (
           <div className="print-avoid-break border-b border-slate-200/80 bg-slate-50 px-6 py-3.5 text-[13.5px] leading-relaxed text-slate-600">
             <RichGlossaryText
               text={robotsEvidenceNote(report.robots, report.isManual)}
@@ -1469,13 +1490,13 @@ export function InspectionReportView({
           <div>
             <h2 className="text-[17px] font-bold leading-snug text-slate-900">
               2. 基礎SEO・HTML構造チェック
-              <span className="whitespace-nowrap">（必須5項目 ＋ 推奨5項目）</span>
+              <span className="whitespace-nowrap">（基本5項目・補助5項目）</span>
             </h2>
             <p className="print-hidden mt-1 text-[13.5px] leading-relaxed text-slate-600">
-              要対応・確認推奨の項目を優先順に表示し、合格項目は下部に折りたたんでいます。各項目から見直しヒントやGoogle公式ドキュメント・検索品質評価ガイドラインの根拠をその場で開けます。
+              基本・補助はCrawlLensの分類です。文字数は編集の目安です。未計測・参考情報は集計から除きます。各項目から見直しヒントやGoogle公式ドキュメント・検索品質評価ガイドラインの根拠をその場で開けます。
             </p>
             <p className="print-only mt-1 text-[13px] leading-relaxed text-slate-600">
-              要対応・確認推奨・合格の全{report.seoChecks.length}項目について、いまの設定値と見直しのヒントを一覧表示しています。
+              基本・補助はCrawlLensの分類です。全{report.seoChecks.length}項目について、いまの設定値と見直しのヒントを一覧表示しています。
             </p>
           </div>
 
@@ -1506,7 +1527,7 @@ export function InspectionReportView({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  必須のみ ({criticalChecks.length})
+                  基本のみ ({criticalChecks.length})
                 </button>
                 <button
                   type="button"
@@ -1572,7 +1593,7 @@ export function InspectionReportView({
           <div className="print-avoid-break border-b border-slate-200/80 bg-slate-50/40 px-5 py-4 sm:px-6">
             <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
               <div className="text-xs font-semibold text-slate-700">
-                主要3指標の適正レンジ（緑ゾーンとの距離）
+                タイトル・説明文・本文量の編集目安
               </div>
               <div className="text-[11px] text-slate-500">
                 丸いピンが現在の設定値です
@@ -1612,16 +1633,14 @@ export function InspectionReportView({
               <div className="pt-3 border-t border-slate-100 text-[13px] text-slate-600">
                 サイトマップ（ドメイン単位で確認）：
                 <strong className="font-mono tabular-nums text-slate-900">
-                  {report.sitemap.found
-                    ? `検出済（URL ${report.sitemap.urlEntryCount.toLocaleString('ja-JP')}件）`
-                    : '未検出'}
+                  {sitemapLabel(report.sitemap, report.isManual)}
                 </strong>
               </div>
             )}
           </div>
         ) : filteredChecks.length === 0 ? (
           <div className="px-6 py-7 text-[14px] font-medium text-emerald-700">
-            該当する要確認項目はありません。すべての基礎SEO技術チェック項目（{report.seoSummary.total}項目）をクリアしています。
+            選択中の条件に該当する確認項目はありません。
           </div>
         ) : (
           <div>
@@ -1661,7 +1680,7 @@ export function InspectionReportView({
             ) : (
               <div className="flex items-center gap-2 border-b border-slate-100 bg-emerald-50/50 px-5 py-4 text-[13.5px] font-semibold text-emerald-800 sm:px-6">
                 <PsiStatusShape status="pass" size={11} />
-                要対応・確認推奨の項目はありません（対象 {filteredChecks.length}項目すべて合格）
+                要対応・確認推奨の項目はありません（選択中の対象 {filteredChecks.length}項目）
               </div>
             )}
 
@@ -1676,9 +1695,9 @@ export function InspectionReportView({
                 >
                   <span className="inline-flex items-center gap-2 text-[13px] font-semibold text-slate-800">
                     <PsiStatusShape status="pass" size={10} />
-                    合格したチェック（{passedSeoChecks.length}件）
+                    確認済み・参考情報（{passedSeoChecks.length}件）
                     <span className="hidden font-normal text-slate-500 sm:inline">
-                      — 問題なくクリアしている項目
+                      — 未計測の項目を含む
                     </span>
                   </span>
                   <span className="print-hidden inline-flex items-center gap-1 text-xs font-semibold text-slate-600 whitespace-nowrap shrink-0">
@@ -1734,9 +1753,7 @@ export function InspectionReportView({
                 <span>
                   <TermTooltip termId="sitemap">サイトマップ</TermTooltip>：
                   <strong className="font-mono tabular-nums text-slate-900">
-                    {report.sitemap.found
-                      ? `検出済（URL ${report.sitemap.urlEntryCount.toLocaleString('ja-JP')}件）`
-                      : report.isManual ? '未計測（貼り付け診断）' : '未検出'}
+                    {sitemapLabel(report.sitemap, report.isManual)}
                   </strong>
                 </span>
               </div>
@@ -1794,10 +1811,10 @@ export function InspectionReportView({
         >
           <div className="border-b border-slate-200/80 px-6 py-5">
             <h2 className="text-[17px] font-bold text-slate-900">
-              3. AIボットから見た本文イメージ（JSなし）
+              3. 初期HTMLから抽出した本文（JSなし）
             </h2>
             <p className="mt-1 text-[13.5px] leading-relaxed text-slate-600">
-              多くのAI検索ボットはJavaScriptを動かさずに最初のHTMLだけを読み取ります。ここに本文が出ていれば安心です。
+              サーバーが返したHTMLから、JavaScriptを実行せずに本文を抽出しました。ブラウザに表示される内容と比べられます。
             </p>
           </div>
 
@@ -1904,7 +1921,7 @@ export function InspectionReportView({
                   </span>
                 </span>
                 <span className="font-mono text-xs tabular-nums text-slate-600">
-                  {htmlUnavailable ? '未計測' : `${report.jsonLd.validCount} / ${report.jsonLd.count} 件有効`}
+                  {htmlUnavailable ? '未計測' : `${report.jsonLd.validCount} / ${report.jsonLd.count} 件でJSON構文を確認`}
                 </span>
               </div>
 
@@ -1914,7 +1931,7 @@ export function InspectionReportView({
                 </p>
               ) : report.jsonLd.items.length === 0 ? (
                 <p className="text-[13.5px] leading-[1.75] text-slate-600">
-                  <RichGlossaryText text="このページでは JSON-LD が検出されませんでした。Organization / Article / FAQPage などを設置すると、著者・更新日・よくある質問をロボットへ明確に伝えられます。" />
+                  <RichGlossaryText text="初期HTMLにJSON-LDは見つかりませんでした。Microdata・RDFaの検出結果は上の「構造化データの形式と型」で確認できます。" />
                 </p>
               ) : (
                 <ul className="divide-y divide-slate-100 border-t border-slate-100">
@@ -1961,7 +1978,7 @@ export function InspectionReportView({
                     report.llmsTxt.found ? 'text-emerald-700' : 'text-slate-500'
                   }`}
                 >
-                  {report.isManual ? (report.llmsTxt.found ? '入力あり' : '未入力') : report.llmsTxt.found ? '設置済' : '未設置'}
+                  {llmsLabel(report.llmsTxt, report.isManual)}
                 </span>
               </div>
 
@@ -1971,7 +1988,7 @@ export function InspectionReportView({
 
               {!report.llmsTxt.found && (
                 <p className="rounded-lg border border-slate-200/80 bg-slate-50/75 px-3.5 py-2.5 text-[12.5px] leading-[1.7] text-slate-600">
-                  llms.txt は提案段階の任意仕様です。未設置であっても、Google検索やAI検索の評価に直接不利になるものではありません。
+                  llms.txt は任意の案内ファイルです。Googleは設置の有無を検索での表示に使いません。 <a className="underline" href="https://developers.google.com/search/docs/fundamentals/ai-optimization-guide" target="_blank" rel="noreferrer">Googleの説明</a>
                 </p>
               )}
 
@@ -1980,7 +1997,7 @@ export function InspectionReportView({
                   <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600 font-mono tabular-nums">
                     <span>見出し: {report.llmsTxt.title ?? 'なし'}</span>
                     <span>リンク数: {report.llmsTxt.linkCount}件</span>
-                    <span>llms-full.txt: {report.llmsTxt.fullTxtFound ? '有' : '無'}</span>
+                    <span>llms-full.txt: {assetLabels[report.llmsTxt.fullTxtState ?? (report.llmsTxt.fullTxtFound ? 'found' : 'unknown')]}</span>
                   </div>
                   <pre className="max-h-40 overflow-auto rounded-lg border border-slate-200 bg-slate-50/80 p-3.5 font-mono text-xs leading-[1.7] text-slate-700">
                     {report.llmsTxt.rawSnippet}

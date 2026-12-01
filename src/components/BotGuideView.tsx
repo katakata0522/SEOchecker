@@ -23,7 +23,7 @@ const ROLE_GUIDE: { role: BotRole; label: string; summary: string; defaultAction
     role: 'search',
     label: '従来検索',
     summary: 'Google検索やBing検索にサイトを載せるための土台となる基本ボット。',
-    defaultAction: '原則「許可」必須',
+    defaultAction: '公開方針に合わせて指定',
   },
   {
     role: 'ai-search',
@@ -85,7 +85,7 @@ export function BotGuideView({
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+        <h1 className="report-title text-slate-900">
           AIクローラー・13種ボット詳細ガイド
         </h1>
         <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
@@ -125,7 +125,7 @@ export function BotGuideView({
               03. バイブコーディング時の落とし穴
             </div>
             <p className="mt-2 text-[13.5px] leading-[1.8] text-slate-700">
-              <RichGlossaryText text="多くのAI検索ボットはJavaScriptを動かさず、サーバーが最初に返すHTMLだけを読みます。ボットを許可していても、画面の中身がSPA（JS描画だけ）だと「ほぼ白紙のページ」に見えてしまいます。" />
+              <RichGlossaryText text="画面に本文があっても、最初に返されるHTMLには入っていない場合があります。診断の「初期HTMLから抽出した本文」で、実際の表示と比べてください。" />
             </p>
           </div>
         </div>
@@ -267,15 +267,15 @@ export function BotGuideView({
             </h2>
             <ul className="mt-3.5 space-y-3 text-[13.5px] leading-[1.75] text-slate-600">
               <li>
-                <strong className="text-slate-900">1. ボット別の巡回可否（{BOT_DEFINITIONS.length}種）：</strong>
-                <RichGlossaryText text="robots.txt を RFC 9309 の優先順位ルールで解析し、「従来検索」「AI検索・引用」「ユーザー操作時取得」「AI学習・生成AI利用」の4区分で許可状態を判定します。" />
+                <strong className="text-slate-900">1. robots.txt 上の指定（{BOT_DEFINITIONS.length}種）：</strong>
+                <RichGlossaryText text="robots.txt を RFC 9309 の優先順位ルールで解析し、「従来検索」「AI検索・引用」「ユーザー操作時取得」「AI学習・生成AI利用」の4区分で設定を表示します。実際の取得やデータ利用は提供元ごとに異なります。" />
               </li>
               <li>
                 <strong className="text-slate-900">2. JSなしでの本文読取可否：</strong>
                 <RichGlossaryText text="JavaScriptを実行しないクローラーが見る素のHTMLから本文を抽出し、SPAによる白紙リスクを可視化します。" />
               </li>
               <li>
-                <strong className="text-slate-900">3. 基礎SEO（必須5＋推奨5）と構造化データ：</strong>
+                <strong className="text-slate-900">3. 基礎SEO（基本5・補助5）と構造化データ：</strong>
                 <RichGlossaryText text="titleタグ・meta description・canonical・noindex・見出し階層・OGP・JSON-LD構文・sitemap.xml・llms.txt の設置事実を確認します。" />
               </li>
             </ul>

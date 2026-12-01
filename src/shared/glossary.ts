@@ -129,7 +129,7 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
     summary:
       'HTMLの <head> 内に書くページ名です。Google検索結果の青い見出しや、ブラウザのタブ名としてそのまま表示されます。',
     whyItMatters:
-      '読者がクリックするか決める最重要ポイントです。「ホーム」だけにせず、ページ固有の内容が伝わる10〜65文字（検索結果で省略されにくい目安は30〜60文字）で整えます。',
+      'ページごとの内容を簡潔に伝えてください。10〜65文字はCrawlLensの編集目安です。検索結果での長さは表示幅で変わります。',
     patterns: ['titleタグ', '<title>'],
   },
   {
@@ -153,7 +153,7 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
     summary:
       '本でいえば表紙のタイトルにあたる、ページ内で最上位の見出しタグです。その下に H2・H3 と章立てて使います。',
     whyItMatters:
-      'H1が1つに定まっていると、人間だけでなく検索エンジンやAIも「何についてのページか」を素早く理解できます。',
+      '見出しでページの主題と構成を示せます。Googleは理想の見出し数を定めていません。',
     patterns: ['H1見出し', '<h1>', 'H1'],
   },
   {
@@ -165,7 +165,7 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
     summary:
       '広告パラメータ（?utm_...）付きURLなど同じ内容のURLが複数あるとき、「検索エンジンにはこのURLを代表として扱ってほしい」と伝えるタグです。',
     whyItMatters:
-      'https:// から始まる絶対URLでページ自身を指定しておくと、評価の分散や別ページ誤認を防げます。',
+      '内容が重複するURLのうち、どれを代表にしたいかを検索エンジンに伝えます。',
     patterns: ['rel="canonical"', 'canonical'],
   },
   {
@@ -189,7 +189,7 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
     summary:
       'ブラウザに任せず、サーバー側であらかじめ本文や見出しの入ったHTMLを完成させてから送る方式です（Next.js や Astro などで利用できます）。',
     whyItMatters:
-      'JavaScriptを動かさないAI検索ボットでも最初のHTMLから確実に本文を読めるようになり、表示速度も安定します。',
+      '最初のHTMLに主要な文章が入るため、JavaScriptを実行しない環境でも本文を取得できます。',
     patterns: ['サーバーサイドレンダリング', 'SSR'],
   },
   {
@@ -249,7 +249,7 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
     summary:
       'スマホやタブレットの画面幅に合わせてページを適切な大きさで表示するためのHTMLメタタグです。',
     whyItMatters:
-      '未設定だとスマホでPC画面が小さく縮小表示されてしまい、Googleのモバイル評価でも不利になります。',
+      '端末の画面幅に合わせるための指定です。読みやすさは実際の画面幅でも確認してください。',
     patterns: ['viewport'],
   },
   {

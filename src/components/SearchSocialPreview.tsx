@@ -1,3 +1,4 @@
+import { reportTargetLabel } from '../shared/reportVersion';
 import { useEffect, useState } from 'react';
 import { Globe, ImageOff } from 'lucide-react';
 import type { InspectionReport } from '../shared/types';
@@ -68,7 +69,7 @@ export function SearchSocialPreview({ report }: SearchSocialPreviewProps) {
 
   if (htmlUnavailable) return null;
 
-  const { host, trail } = formatGoogleBreadcrumb(report.finalUrl);
+  const { host, trail } = formatGoogleBreadcrumb(reportTargetLabel(report));
   const displayTitle = report.meta.title || '（title未設定：URLや見出しが自動表示されます）';
   const titleTooLong = report.meta.titleLength > 65;
   const titleNearLimit = report.meta.titleLength > 60 && report.meta.titleLength <= 65;
@@ -108,8 +109,7 @@ export function SearchSocialPreview({ report }: SearchSocialPreviewProps) {
         <p className="mt-0.5 text-[13px] text-slate-600">
           現在の <TermTooltip termId="title-tag">titleタグ</TermTooltip>・
           <TermTooltip termId="meta-description">meta description</TermTooltip>・
-          <TermTooltip termId="ogp">OGP</TermTooltip>{' '}
-          設定をもとに、Google検索やX・LINE共有時の表示イメージを再現しています。
+          <TermTooltip termId="ogp">OGP</TermTooltip> から作った表示例です。実際の見出し・抜粋・画像は検索語や共有先によって変わります。
         </p>
       </div>
 
@@ -160,18 +160,18 @@ export function SearchSocialPreview({ report }: SearchSocialPreviewProps) {
               </span>
             ) : titleTooLong ? (
               <span className="font-medium text-amber-700">
-                <RichGlossaryText text="titleタグが65文字を超えています。検索結果では約30〜60文字で省略されやすいため、重要な語句を前半に置くと親切です。" />
+                <RichGlossaryText text="タイトルはCrawlLensの編集目安（10〜65文字）を超えています。読者に伝えたい語句を前半に置けるか確認してください。" />
               </span>
             ) : titleNearLimit ? (
               <span>
-                <RichGlossaryText text="titleタグは基準内（10〜65文字）ですが60文字超のため、スマホ検索結果では後半が省略される場合があります。" />
+                <RichGlossaryText text="タイトルはCrawlLensの編集目安に収まっています。表示できる長さは端末の幅によります。" />
               </span>
             ) : !report.meta.description ? (
               <span>
-                <RichGlossaryText text="meta description は未設定です。ページ要点を60〜160文字で書くとクリック時の安心感が高まります。" />
+                <RichGlossaryText text="説明文は未設定です。Googleは本文から抜粋を作ることがあります。" />
               </span>
             ) : (
-              <span>タイトル・説明文ともに検索結果で読みやすい長さです。</span>
+              <span>タイトルと説明文を使って表示例を作りました。</span>
             )}
           </div>
         </div>

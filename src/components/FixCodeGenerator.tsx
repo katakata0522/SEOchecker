@@ -1,3 +1,4 @@
+import { reportUrl, reportTargetLabel } from '../shared/reportVersion';
 import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Check, Copy, Download, Info, Plus, Trash2 } from 'lucide-react';
 import {
@@ -14,6 +15,7 @@ import { RichGlossaryText, TermTooltip } from './TermTooltip';
 import {
   BOT_DEFINITIONS,
   extractWildcardDisallowPaths,
+  parseRobotsTxt,
   generateRobotsTxt,
   getPresetBotPolicies,
 } from '../shared/robotsParser';
@@ -34,7 +36,8 @@ interface FixCodeGeneratorProps {
   initialTab?: GeneratorTabId;
 }
 
-const AI_BOT_GROUPS: { role: Exclude<BotRole, 'search'>; heading: string; note: string }[] = [
+const AI_BOT_GROUPS: { role: BotRole; heading: string; note: string }[] = [
+  { role: 'search', heading: '従来の検索', note: 'Google・Bingの巡回に対する指定です。' },
   {
     role: 'ai-search',
     heading: 'AI検索・引用ボット（検索結果への掲載・出典リンク用）',
@@ -43,7 +46,7 @@ const AI_BOT_GROUPS: { role: Exclude<BotRole, 'search'>; heading: string; note: 
   {
     role: 'ai-user',
     heading: 'ユーザー操作時取得ボット（URL質問時のリアルタイム取得）',
-    note: '利用者がURLを指定して要約等を依頼した際のアクセスを制御します。',
+    note: 'robots.txt 上の指定を出力します。ChatGPT-Userでは適用されない場合があり、Perplexity-Userは通常この指定を使いません。',
   },
   {
     role: 'ai-training',
@@ -52,10 +55,17 @@ const AI_BOT_GROUPS: { role: Exclude<BotRole, 'search'>; heading: string; note: 
   },
 ];
 
+const emptyJsonLd: JsonLdGeneratorConfig = {
+  template: 'Article', siteName: '', siteUrl: '', logoUrl: '', articleHeadline: '', articleDescription: '',
+  articleImageUrl: '', authorName: '', datePublished: '', dateModified: '', productName: '', productDescription: '',
+  productImageUrl: '', productPrice: '', productCurrency: '', productAvailability: '', breadcrumbs: [], faqs: [],
+};
+
 export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorProps) {
   const [tab, setTab] = useState<GeneratorTabId>(initialTab ?? 'robots');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [inheritedDisallowCount, setInheritedDisallowCount] = useState<number | null>(null);
+  const [needsRobotsSource, setNeedsRobotsSource] = useState(false);
   const [hasExistingRobots, setHasExistingRobots] = useState(false);
   const [spaFramework, setSpaFramework] = useState<SpaFrameworkId>('vite-react');
 
@@ -63,66 +73,18 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
     preset: 'block-training-allow-search',
     botPolicies: getPresetBotPolicies('block-training-allow-search'),
     disallowPaths: [],
-    sitemapUrl: 'https://example.com/sitemap.xml',
+    sitemapUrl: '',
     includeComments: false,
   });
   const [disallowInput, setDisallowInput] = useState('');
 
   const [metaConfig, setMetaConfig] = useState<MetaTagGeneratorConfig>({
-    title: 'SEO・AI検索クローラー対応ガイド | マイWebサイト',
-    description: '検索エンジンとAIボットの巡回設定、初期HTML出力、SNS共有タグの基本をまとめた解説ページです。',
-    canonicalUrl: 'https://example.com/guide',
-    ogImageUrl: 'https://example.com/og-image.jpg',
-    siteName: 'マイWebサイト',
-    twitterCard: 'summary_large_image',
+    title: '', description: '', canonicalUrl: '', ogImageUrl: '', siteName: '', twitterCard: 'summary_large_image',
   });
-
   const [llmsConfig, setLlmsConfig] = useState<LlmsGeneratorConfig>({
-    siteName: 'マイWebサイト',
-    siteSummary: 'サービスの特長・主要ガイド・よくある質問をまとめた公式サイトです。',
-    siteOrigin: 'https://example.com',
-    pages: [
-      { title: 'サービス概要', url: '/about', description: '提供機能と料金プランの案内' },
-      { title: '使い方ガイド', url: '/docs', description: '初期設定から活用方法まで' },
-      { title: 'よくある質問', url: '/faq', description: '導入前後の疑問と回答' },
-    ],
+    siteName: '', siteSummary: '', siteOrigin: '', pages: [],
   });
-
-  const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
-
-  const [jsonLdConfig, setJsonLdConfig] = useState<JsonLdGeneratorConfig>({
-    template: 'Article',
-    siteName: 'マイWebサイト',
-    siteUrl: 'https://example.com/article/sample',
-    logoUrl: 'https://example.com/logo.png',
-    articleHeadline: 'SEOとAIクローラー対応のチェックポイント',
-    articleDescription: '検索エンジンとAIボットの巡回設定を分かりやすくまとめた技術ガイド。',
-    articleImageUrl: 'https://example.com/og-image.jpg',
-    authorName: '運営チーム',
-    datePublished: todayIso,
-    dateModified: todayIso,
-    productName: 'エルゴノミック デスク（幅120cm）',
-    productDescription: '在宅ワーク向けに高さを調整できる天然木天板のワークデスク。',
-    productImageUrl: 'https://example.com/images/desk.jpg',
-    productPrice: '49800',
-    productCurrency: 'JPY',
-    productAvailability: 'InStock',
-    breadcrumbs: [
-      { name: 'ホーム', url: 'https://example.com/' },
-      { name: '商品一覧', url: 'https://example.com/products/' },
-      { name: 'エルゴノミック デスク', url: 'https://example.com/products/desk' },
-    ],
-    faqs: [
-      {
-        question: 'AI学習ボットを拒否するとGoogle検索にも出なくなりますか？',
-        answer: 'Google-ExtendedやGPTBotなど学習用ボットを拒否しても、GooglebotやOAI-SearchBotを許可していれば検索掲載の対象に残ります。',
-      },
-      {
-        question: 'llms.txtの設置は必須ですか？',
-        answer: '必須ではありません。AIエージェント向けにサイトの主要ページを案内する任意の補助ファイルとして活用されています。',
-      },
-    ],
-  });
+  const [jsonLdConfig, setJsonLdConfig] = useState<JsonLdGeneratorConfig>(emptyJsonLd);
 
   const recommendation = useMemo(
     () => (seedReport ? recommendGeneratorTab(seedReport) : null),
@@ -134,6 +96,7 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
     if (!seedReport) {
       setInheritedDisallowCount(null);
       setHasExistingRobots(false);
+      setNeedsRobotsSource(false);
       return;
     }
 
@@ -143,99 +106,38 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
       setTab(recommendation.tab);
     }
 
-    const origin = seedReport.origin || 'https://example.com';
-    const title = seedReport.meta.title || origin.replace(/^https?:\/\//, '');
-    const desc =
-      seedReport.meta.description ||
-      `${title}の公式情報・主要コンテンツをまとめたページです。`;
-    const ogImg =
-      seedReport.meta.ogImage && /^https?:\/\//i.test(seedReport.meta.ogImage)
-        ? seedReport.meta.ogImage
-        : `${origin}/og-image.jpg`;
-
-    // Safely inherit existing User-agent: * Disallow rules instead of overwriting with hardcoded /admin/
-    const existingDisallows = seedReport.robots.found
-      ? extractWildcardDisallowPaths(seedReport.robots.rawSnippet)
-      : [];
+    const targetUrl = reportUrl(seedReport);
+    const origin = targetUrl ? seedReport.origin : '';
+    const title = seedReport.meta.title || '';
+    const desc = seedReport.meta.description || '';
+    const image = seedReport.meta.ogImage || '';
+    const existingText = seedReport.robots.sourceText;
+    const existingDisallows = extractWildcardDisallowPaths(existingText ?? '');
     setHasExistingRobots(seedReport.robots.found);
-    setInheritedDisallowCount(seedReport.robots.found ? existingDisallows.length : null);
+    setNeedsRobotsSource(!!seedReport.robots.truncated || (seedReport.robots.found || !seedReport.isManual && seedReport.robots.summary.searchAllowed === null) && existingText === undefined);
     setDisallowInput(existingDisallows.join('\n'));
-
-    setRobotsConfig((prev) => ({
-      ...prev,
-      disallowPaths: existingDisallows,
-      sitemapUrl: seedReport.robots.sitemaps[0] ?? `${origin}/sitemap.xml`,
-    }));
-
-    setMetaConfig({
-      title: title.slice(0, 70),
-      description: desc.slice(0, 160),
-      canonicalUrl: seedReport.finalUrl,
-      ogImageUrl: ogImg,
-      siteName: title.slice(0, 40),
-      twitterCard:
-        seedReport.meta.twitterCard === 'summary' ? 'summary' : 'summary_large_image',
-    });
-
-    setLlmsConfig((prev) => ({
-      ...prev,
-      siteName: title.slice(0, 60),
-      siteSummary: desc.slice(0, 140),
-      siteOrigin: origin,
-      pages: [
-        {
-          title: title.slice(0, 40),
-          url: seedReport.finalUrl,
-          description: desc.slice(0, 80),
-        },
-        ...prev.pages.slice(1),
-      ],
-    }));
-
-    // Build sensible breadcrumbs from finalUrl path segments
-    let crumbList = [
-      { name: 'ホーム', url: `${origin}/` },
-      { name: title.slice(0, 32), url: seedReport.finalUrl },
-    ];
-    try {
-      const u = new URL(seedReport.finalUrl);
-      const segs = u.pathname.split('/').filter(Boolean);
-      if (segs.length >= 2) {
-        crumbList = [
-          { name: 'ホーム', url: `${origin}/` },
-          { name: segs[0], url: `${origin}/${segs[0]}/` },
-          { name: title.slice(0, 32), url: seedReport.finalUrl },
-        ];
-      }
-    } catch {
-      // Keep default 2-item breadcrumb
-    }
-
-    const looksLikeProduct = /\/(product|products|item|items|shop)\b/i.test(seedReport.finalUrl);
-
-    setJsonLdConfig((prev) => ({
-      ...prev,
-      template: looksLikeProduct ? 'Product' : prev.template,
-      siteName: title.slice(0, 60),
-      siteUrl: seedReport.finalUrl,
-      logoUrl: ogImg,
-      articleHeadline: title.slice(0, 90),
-      articleDescription: desc.slice(0, 160),
-      articleImageUrl: ogImg,
-      productName: title.slice(0, 60),
-      productDescription: desc.slice(0, 160),
-      productImageUrl: ogImg,
-      breadcrumbs: crumbList,
-    }));
+    setInheritedDisallowCount(existingText !== undefined ? existingDisallows.length : null);
+    setRobotsConfig({ preset: existingText !== undefined || seedReport.robots.found ? 'custom' : 'block-training-allow-search',
+      existingText, includeComments: false, disallowPaths: existingDisallows,
+      botPolicies: existingText !== undefined || seedReport.robots.found ? {} : getPresetBotPolicies('block-training-allow-search'),
+      sitemapUrl: seedReport.robots.sitemaps[0] ?? (!seedReport.robots.found && seedReport.sitemap.found ? seedReport.sitemap.url : '') });
+    setMetaConfig({ title, description: desc, canonicalUrl: seedReport.meta.resolvedCanonical ?? seedReport.meta.canonical ?? '',
+      ogImageUrl: image, ogUrl: seedReport.meta.ogUrl ?? '', ogType: seedReport.meta.ogType ?? undefined, siteName: '',
+      twitterCard: seedReport.meta.twitterCard === 'summary' ? 'summary' : 'summary_large_image' });
+    setLlmsConfig({siteName: '', siteSummary: desc, siteOrigin: origin,
+      pages: title && targetUrl ? [{ title, url: targetUrl, description: desc }] : []});
+    setJsonLdConfig({ ...emptyJsonLd, siteUrl: targetUrl, articleHeadline: title, articleDescription: desc,
+      articleImageUrl: image, productName: title, productDescription: desc, productImageUrl: image,
+      template: /\/(?:products?|items?|shop)\b/i.test(seedReport.finalUrl) ? 'Product' : 'Article' });
   }, [seedReport, initialTab, recommendation]);
 
   const generatedRobots = useMemo(
     () =>
-      generateRobotsTxt({
+      needsRobotsSource ? '' : generateRobotsTxt({
         ...robotsConfig,
         disallowPaths: disallowInput.split('\n'),
       }),
-    [robotsConfig, disallowInput]
+    [robotsConfig, disallowInput, needsRobotsSource]
   );
 
   const generatedMeta = useMemo(() => generateMetaTagsSnippet(metaConfig), [metaConfig]);
@@ -245,7 +147,7 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
     () =>
       generateSpaFixPrompt({
         framework: spaFramework,
-        targetUrl: seedReport?.finalUrl ?? metaConfig.canonicalUrl,
+        targetUrl: seedReport ? reportUrl(seedReport) : metaConfig.canonicalUrl,
         pageTitle: seedReport?.meta.title || metaConfig.title,
         mainCharCount:
           seedReport?.rawText.mainContentCharCount ??
@@ -280,13 +182,13 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
   const codeLines = useMemo(() => activeCode.replace(/\n$/, '').split('\n'), [activeCode]);
 
   const robotsTally = useMemo(() => {
-    const aiBots = BOT_DEFINITIONS.filter((b) => b.role !== 'search');
+    const aiBots = BOT_DEFINITIONS;
     let allowed = 0;
     let disallowed = 0;
     for (const bot of aiBots) {
-      if ((robotsConfig.botPolicies[bot.userAgent] ?? 'allow') === 'disallow') {
+      if (robotsConfig.botPolicies[bot.userAgent] === 'disallow') {
         disallowed += 1;
-      } else {
+      } else if (robotsConfig.botPolicies[bot.userAgent] === 'allow') {
         allowed += 1;
       }
     }
@@ -310,6 +212,7 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
   };
 
   const handleCopyCode = async () => {
+    if (!activeCode) return;
     const copied = await copyTextToClipboard(activeCode);
     if (copied) {
       setCopiedKey(tab);
@@ -318,7 +221,7 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
   };
 
   const handleDownloadCode = () => {
-    downloadTextFile(activeFilename, activeCode);
+    if (activeCode) downloadTextFile(activeFilename, activeCode);
   };
 
   return (
@@ -329,7 +232,7 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
             修正コード・設定ファイル生成
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            <RichGlossaryText text="診断で見つかった不足点に合わせて、そのまま貼れる robots.txt・<title>等のメタタグ・JSON-LD・llms.txt・SPA対策プロンプトを作成します。" />
+            <RichGlossaryText text="診断で見つかった不足点に合わせて、実際の設定をもとに robots.txt・<title>等のメタタグ・JSON-LD・llms.txt・SPA対策プロンプトを作成します。" />
           </p>
         </div>
 
@@ -367,7 +270,7 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
 
       {seedReport && recommendation && (
         <div className="rounded-lg border border-slate-200/90 bg-white px-4 py-3 text-xs leading-relaxed text-slate-700">
-          <span className="font-mono font-semibold text-slate-900">{seedReport.origin}</span>：
+          <span className="font-mono font-semibold text-slate-900">{reportTargetLabel(seedReport)}</span>：
           <RichGlossaryText
             text={
               initialTab === 'spa' && tab === 'spa'
@@ -387,7 +290,23 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
         <div className="rounded-xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] lg:col-span-6 space-y-5">
           {tab === 'robots' && (
             <>
-              {hasExistingRobots && (
+              {needsRobotsSource && (
+                <label className="block text-sm text-slate-700">この診断には robots.txt の全文がありません。編集する元ファイルの全文を貼り付けてください。
+                  <textarea className="mt-2 block w-full rounded border p-2 font-mono text-xs" rows={5}
+                    onBlur={e => {
+                      const source = e.currentTarget.value;
+                      if (!source.trim()) return;
+                      const paths = extractWildcardDisallowPaths(source);
+                      setDisallowInput(paths.join('\n'));
+                      setInheritedDisallowCount(paths.length);
+                      setHasExistingRobots(true);
+                      setRobotsConfig(prev => ({ ...prev, existingText: source, preset: 'custom', botPolicies: {},
+                        sitemapUrl: parseRobotsTxt(source).sitemaps[0] ?? '' }));
+                      setNeedsRobotsSource(false);
+                    }} />
+                </label>
+              )}
+              {hasExistingRobots && !needsRobotsSource && (
                 <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50/80 px-3.5 py-3 text-xs leading-relaxed text-amber-950">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
                   <div>
@@ -395,7 +314,7 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
                     {inheritedDisallowCount && inheritedDisallowCount > 0
                       ? `既存の共通 Disallow ルール（${inheritedDisallowCount}件）を下欄へ引き継ぎました。`
                       : '既存の共通 Disallow ルールは検出されませんでした。'}
-                    個別のボット設定や既存ルールがある場合は、丸ごと差し替えず差分を追記してください。
+                    既存の個別設定と許可例外を引き継ぎます。ボットに「拒否」を選ぶと、そのボットの全パスを拒否する設定に変わります。公開前に差分を確認してください。
                   </div>
                 </div>
               )}
@@ -404,7 +323,7 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-xs font-semibold text-slate-700">方針プリセット</div>
                   <div className="font-mono text-[11px] tabular-nums text-slate-500">
-                    AIボット: 許可 {robotsTally.allowed} · 拒否 {robotsTally.disallowed}
+                    変更する指定：許可 {robotsTally.allowed} · 拒否 {robotsTally.disallowed}
                   </div>
                 </div>
                 <div className="mt-2 flex flex-wrap gap-2">
@@ -440,7 +359,7 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
                       <p className="mt-0.5 text-[11px] text-slate-500">{group.note}</p>
                       <div className="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-200/90">
                         {bots.map((bot) => {
-                          const policy = robotsConfig.botPolicies[bot.userAgent] ?? 'allow';
+                          const policy = robotsConfig.botPolicies[bot.userAgent];
                           return (
                             <div
                               key={bot.userAgent}
@@ -451,7 +370,7 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
                                   {bot.name}
                                 </div>
                                 <div className="font-mono text-[11px] text-slate-500">
-                                  {bot.userAgent} · {bot.provider}
+                                  {bot.userAgent} · {bot.provider}{!policy && ' · 既存設定'}
                                 </div>
                               </div>
                               <div className="flex items-center gap-1 rounded-md bg-slate-100 p-0.5 shrink-0">
@@ -556,7 +475,7 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
                         : 'text-amber-700'
                     }`}
                   >
-                    {metaConfig.title.length}文字（基準 10〜65 / 推奨 30〜60）
+                    {metaConfig.title.length}文字（編集目安 10〜65）
                   </span>
                 </div>
                 <input
@@ -575,12 +494,12 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
                   </label>
                   <span
                     className={`font-mono text-[11px] tabular-nums ${
-                      metaConfig.description.length >= 50 && metaConfig.description.length <= 160
+                      metaConfig.description.length >= 50 && metaConfig.description.length <= 170
                         ? 'text-emerald-700'
                         : 'text-amber-700'
                     }`}
                   >
-                    {metaConfig.description.length}文字（目安 60〜160）
+                    {metaConfig.description.length}文字（編集目安 50〜170）
                   </span>
                 </div>
                 <textarea
@@ -596,7 +515,7 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
 
               <div>
                 <label htmlFor="meta-canonical" className="block text-xs font-semibold text-slate-700">
-                  正規URL（canonical / og:url）
+                  正規URL（canonical）
                 </label>
                 <input
                   id="meta-canonical"
@@ -609,6 +528,12 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
                 />
               </div>
 
+              <div>
+                <label htmlFor="meta-og-url" className="block text-xs font-semibold text-slate-700">SNS共有用のURL（og:url）</label>
+                <input id="meta-og-url" type="url" value={metaConfig.ogUrl ?? metaConfig.canonicalUrl}
+                  onChange={e => setMetaConfig(prev => ({ ...prev, ogUrl: e.target.value }))}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs" />
+              </div>
               <div>
                 <label htmlFor="meta-og-image" className="block text-xs font-semibold text-slate-700">
                   SNS共有画像URL（og:image・https:// から始まる絶対URL）
@@ -795,6 +720,7 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
 
           {tab === 'jsonld' && (
             <>
+              {jsonLdConfig.template === 'FAQPage' && <p className="text-sm text-slate-600">FAQPage は質問と回答を表す型です。Google 検索の FAQ リッチリザルトは2026年5月7日に終了しました。 <a className="underline" href="https://developers.google.com/search/updates" target="_blank" rel="noreferrer">Googleの更新記録</a></p>}
               <div>
                 <div className="text-xs font-semibold text-slate-700">テンプレート種別</div>
                 <div className="mt-2 flex flex-wrap gap-2">
@@ -1064,7 +990,8 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
                         }
                         className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900"
                       >
-                        <option value="InStock">在庫あり</option>
+                        <option value="">未指定</option>
+                      <option value="InStock">在庫あり</option>
                         <option value="OutOfStock">在庫切れ</option>
                         <option value="PreOrder">予約受付中</option>
                       </select>
@@ -1213,7 +1140,7 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
           {tab === 'spa' && (
             <div className="space-y-4">
               <p className="text-xs leading-[1.75] text-slate-600">
-                <RichGlossaryText text="JavaScriptを動かさないAI検索クローラーから見て本文が白紙になる SPA 課題を解決するための、AIコーディングツール（Cursor・Bolt・v0・AI Studio・Claude Code 等）へそのまま貼れる修正依頼プロンプトです。" />
+                <RichGlossaryText text="初期HTMLの本文とブラウザで表示した本文を照合する依頼文です。必要な本文が欠けている場合の修正候補も含みます。" />
               </p>
 
               <div>
@@ -1271,7 +1198,7 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
               <div className="rounded-lg border border-slate-200/80 bg-slate-50/80 p-3.5 text-xs leading-[1.75] text-slate-600 space-y-1.5">
                 <div className="font-semibold text-slate-800">なぜこれが必要なの？</div>
                 <p>
-                  <RichGlossaryText text="通常のブラウザでは JavaScript が動いて画面が表示されますが、ChatGPT検索やPerplexity等のAIボットは最初のHTMLだけを読むケースが多く、SPA のままだと中身が空っぽに見えてしまいます。SSR や事前HTML生成に切り替えると確実に読まれるようになります。" />
+                  <RichGlossaryText text="ブラウザーで読める重要な文章が初期HTMLにも含まれるかを確認します。本文が後から追加される場合は、SSRや事前HTML生成が選択肢になります。" />
                 </p>
               </div>
             </div>
@@ -1296,7 +1223,7 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
                     : tab === 'meta'
                       ? '対象ページの <head> 内に貼り付けてください'
                       : tab === 'llms'
-                        ? 'ドメイン直下（/llms.txt）に配置してください（任意）'
+                        ? '案内したい範囲のディレクトリに配置します（任意）'
                         : tab === 'spa'
                           ? 'お使いのAI開発ツールやエンジニアへそのまま渡せます'
                           : '対象ページの <head> 内に貼り付けてください'}
@@ -1306,6 +1233,7 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
+                  disabled={!activeCode}
                   onClick={handleCopyCode}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1E40AF] whitespace-nowrap"
                 >
@@ -1323,6 +1251,7 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
                 </button>
                 <button
                   type="button"
+                  disabled={!activeCode}
                   onClick={handleDownloadCode}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
                 >
@@ -1338,6 +1267,7 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
               tabIndex={0}
               className="max-h-[calc(100vh-340px)] min-h-[340px] overflow-auto bg-[#122238] py-4 font-mono text-[13px] leading-[1.85] text-slate-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-300"
             >
+              {!activeCode && <p className="px-4 text-sm">設定の生成に必要な値を入力してください。公開日・価格・在庫などはページに掲載している内容を使用します。</p>}
               <table className="w-full border-collapse">
                 <tbody>
                   {codeLines.map((line, i) => {
@@ -1386,7 +1316,7 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
               <ul className="mt-2.5 space-y-2 list-disc pl-4">
                 <li>
                   <strong className="font-semibold text-slate-800">WordPress：</strong>
-                  Yoast SEO（ツール → ファイルエディター）や Rank Math（一般設定 → robots.txtを編集）から既存内容を確認しつつ追記します。
+                  Yoast SEO（ツール → ファイルエディター）や Rank Math（一般設定 → robots.txtを編集）から生成前のファイルと差分を確認して、変更したルールを反映します。
                 </li>
                 <li>
                   <strong className="font-semibold text-slate-800">レンタルサーバー / Next.js・Vite等：</strong>
@@ -1427,7 +1357,7 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
               <ul className="mt-2.5 space-y-2 list-disc pl-4">
                 <li>
                   <strong className="font-semibold text-slate-800">静的HTML / Next.js等：</strong>
-                  対象ページの <span className="font-mono text-xs text-slate-800">&lt;head&gt; 〜 &lt;/head&gt;</span> 内にそのまま貼り付けます。
+                  対象ページの <span className="font-mono text-xs text-slate-800">&lt;head&gt; 〜 &lt;/head&gt;</span> 内に配置します。既存の構造化データがある場合は著者名・公開日などを照合し、同じ内容の重複を避けてください。
                 </li>
                 <li>
                   <strong className="font-semibold text-slate-800">WordPress / EC管理画面：</strong>

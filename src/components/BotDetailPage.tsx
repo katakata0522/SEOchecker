@@ -101,17 +101,17 @@ export function BotDetailPage({
           <span className={`font-semibold ${policyTone}`}>{guide.defaultPolicyLabel}</span>
         </div>
 
-        <h1 className="mt-3 text-2xl font-bold tracking-tight text-slate-900 sm:text-[28px] text-balance">
+        <h1 className="report-title mt-3 text-slate-900">
           <span className="font-mono">{definition.userAgent}</span>
           <span className="mt-1 block text-lg font-semibold text-slate-600 sm:mt-0 sm:ml-2.5 sm:inline sm:text-xl">
             （{definition.name}）とは？
           </span>
         </h1>
 
-        <p className="mt-3 max-w-3xl text-[15px] leading-[1.8] text-slate-700">
+        <p className="mt-3 max-w-[42em] text-[15px] leading-[1.8] text-slate-700">
           <RichGlossaryText text={guide.oneLineSummary} />
         </p>
-        <p className="mt-2.5 text-xs text-slate-400">
+        <p className="mt-2.5 text-xs text-slate-600">
           ※ 本文中の点線つき専門用語は、カーソルを合わせる（スマホはタップ）と解説が表示されます。
         </p>
       </section>
@@ -119,7 +119,7 @@ export function BotDetailPage({
       {/* Main Editorial Reading Column + Sticky Quick-Reference Sidebar */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
         {/* Left 8 Columns: Deep-Dive Beginner-Friendly Guide */}
-        <article className="overflow-hidden rounded-xl border border-slate-200/90 bg-white divide-y divide-slate-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.03)] lg:col-span-8">
+        <article className="bot-guide-article overflow-hidden rounded-xl border border-slate-200/90 bg-white divide-y divide-slate-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.03)] lg:col-span-8">
           {/* 01. What is it? */}
           <section className="p-6 sm:p-7 space-y-3">
             <h2 className="text-[16.5px] font-bold text-slate-900">
