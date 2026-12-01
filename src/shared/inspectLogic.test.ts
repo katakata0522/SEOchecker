@@ -177,6 +177,8 @@ test('HTML analyzer splits Critical (5) vs Recommended (5) SEO checks and detect
   <meta name="description" content="SEOの基礎項目とAI検索クローラーの制御、構造化データ、JavaScript非依存のHTML出力を詳しく解説します。" />
   <link rel="canonical" href="https://example.com/guide" />
   <meta property="og:title" content="CrawlLens 技術ガイド" />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://example.com/guide" />
   <meta property="og:description" content="技術ガイド概要" />
   <meta property="og:image" content="https://example.com/og.png" />
   <script type="application/ld+json">
@@ -387,8 +389,8 @@ test('buildPlainSummary, code generators, and Markdown export reflect 13-bot and
   const md = generateInspectionMarkdown(SAMPLE_REPORTS.healthy);
   assert.ok(md.includes('OAI-SearchBot'));
   assert.ok(md.includes('ChatGPT-User'));
-  assert.ok(md.includes('必須の基本チェック'));
-  assert.ok(md.includes('推奨・加点チェック'));
+  assert.ok(md.includes('基本チェック'));
+  assert.ok(md.includes('補助チェック'));
 });
 
 test('Edge cases: UTF-8 BOM robots.txt, repeated wildcards, uppercase meta/googlebot noindex, and JSON-LD charset', () => {
@@ -431,12 +433,15 @@ test('Edge cases: UTF-8 BOM robots.txt, repeated wildcards, uppercase meta/googl
   assert.equal(analyzed.jsonLd.validCount, 1);
   assert.deepEqual(analyzed.jsonLd.detectedTypes, ['Organization']);
   const indexCheck = analyzed.seoChecks.find((c) => c.id === 'indexability');
-  assert.equal(indexCheck?.status, 'fail');
+  assert.equal(indexCheck?.status, 'warn');
+  assert.match(indexCheck!.guidance, /googlebot/i);
 });
 
 test('compareReports tracks improvements/regressions/bot flips and generateHandoffMemo outputs clear action items', () => {
   // Compare blocked-spa -> healthy (major improvement across SEO, bots, llms.txt, JSON-LD)
-  const diff = compareReports(SAMPLE_REPORTS['blocked-spa'], SAMPLE_REPORTS.healthy);
+  const before = { ...SAMPLE_REPORTS['blocked-spa'], finalUrl: SAMPLE_REPORTS.healthy.finalUrl,
+    llmsTxt: { ...SAMPLE_REPORTS.healthy.llmsTxt, state: 'missing' as const, found: false, httpStatus: 404 } };
+  const diff = compareReports(before, SAMPLE_REPORTS.healthy);
   assert.equal(diff.hasChanges, true);
   assert.ok(diff.improvedSeo.length >= 6);
   assert.equal(diff.regressedSeo.length, 0);
@@ -461,7 +466,7 @@ test('compareReports tracks improvements/regressions/bot flips and generateHando
 
   // Handoff memo for healthy report states no critical issues found
   const healthyMemo = generateHandoffMemo(SAMPLE_REPORTS.healthy);
-  assert.ok(healthyMemo.includes('致命的な設定不備やAI検索ボットの誤ブロックは見つかりませんでした'));
+  assert.ok(healthyMemo.includes('確認できた基本項目と検索巡回の指定に、優先して見直す項目はありません'));
 });
 
 test('Hardened edge cases: multi-tag meta robots, content="none", JSON-LD null, expanded IPv6/NAT64, and namespaced sitemap', () => {
@@ -654,7 +659,7 @@ test('getSeoCheckRationale returns status-accurate reasons and official Google/S
     assert.equal(rationale.status, 'pass');
     assert.ok(rationale.verdictSummary.includes('OK（pass）'), `Expected pass verdict for ${check.id}`);
     assert.ok(rationale.criteriaRule.length >= 10);
-    assert.ok(rationale.detailedExplanation.length >= 20);
+    assert.equal(rationale.detailedExplanation, check.guidance);
     assert.ok(rationale.citations.length >= 1);
     for (const cite of rationale.citations) {
       assert.ok(cite.url.startsWith('https://'), `Invalid citation URL for ${check.id}`);
@@ -669,7 +674,7 @@ test('getSeoCheckRationale returns status-accurate reasons and official Google/S
   // Blocked-SPA sample checks (fail + warn + pass)
   const h1Fail = SAMPLE_REPORTS['blocked-spa'].seoChecks.find((c) => c.id === 'h1')!;
   const h1Rationale = getSeoCheckRationale(h1Fail);
-  assert.ok(h1Rationale.verdictSummary.includes('要対応（fail）'));
+  assert.ok(h1Rationale.verdictSummary.includes('確認推奨（warn）'));
 
   const spaFail = SAMPLE_REPORTS['blocked-spa'].seoChecks.find((c) => c.id === 'no-js-text')!;
   const spaRationale = getSeoCheckRationale(spaFail);
@@ -686,7 +691,7 @@ test('getSeoCheckRationale returns status-accurate reasons and official Google/S
     observed: '別URLを指定中：https://example.com/',
     guidance: '',
   });
-  assert.ok(canonicalMismatch.verdictSummary.includes('異なる別 URL'));
+  assert.ok(canonicalMismatch.verdictSummary.includes('別URLを指定中：https://example.com/'));
 
   const relativeOg = getSeoCheckRationale({
     id: 'ogp',
@@ -716,8 +721,8 @@ test('getSeoCheckRationale returns status-accurate reasons and official Google/S
     category: 'structure',
     label: '構造化データ（JSON-LD / Schema.org）',
     status: 'fail',
-    observed: '1件検出（型未指定）',
-    guidance: '',
+    observed: 'JSON-LD 1件（構文エラー）',
+    guidance: 'JSONの構文を確認してください。',
   });
   assert.ok(invalidJsonLd.verdictSummary.includes('構文エラー'));
 
@@ -731,7 +736,8 @@ test('getSeoCheckRationale returns status-accurate reasons and official Google/S
     observed: '70文字「長いタイトルのテスト…」',
     guidance: '',
   });
-  assert.ok(long70Title.verdictSummary.includes('65 文字を超えており'));
+  assert.match(long70Title.verdictSummary, /70文字/);
+  assert.match(long70Title.criteriaRule, /65文字はCrawlLensの編集目安/);
 
   // Honest summary formatting: summaries should not be wrapped in fake verbatim 「...」 marks
   for (const check of SAMPLE_REPORTS.healthy.seoChecks) {
@@ -740,6 +746,120 @@ test('getSeoCheckRationale returns status-accurate reasons and official Google/S
       assert.ok(!cite.quote.startsWith('「'), `Avoid fake verbatim quotes on ${check.id}`);
     }
   }
+});
+
+test('robots policy editing keeps existing exceptions, other agents, and sitemap declarations', () => {
+  const source = ['# retained comment', 'User-agent: *', 'Disallow: /archives/', 'Allow: /archives/guide',
+    'User-agent: ArchiveBot', 'Disallow: /vault', 'Sitemap: https://example.com/a.xml', 'Sitemap: https://example.com/b.xml'].join('\n');
+  const config = { preset: 'custom' as const, existingText: source, botPolicies: {},
+    disallowPaths: ['/archives/'], sitemapUrl: 'https://example.com/a.xml' };
+  assert.equal(generateRobotsTxt(config), source);
+  const changed = generateRobotsTxt({ ...config, botPolicies: getPresetBotPolicies('block-training-allow-search') });
+  const decision = (text: string, agent: string, path: string) => analyzeRobotsTxt({
+    found: true, robotsUrl: 'https://example.com/robots.txt', httpStatus: 200, error: null,
+    rawText: text, targetPath: path,
+  }).bots.find(b => b.userAgent === agent)!.status;
+  for (const agent of ['Googlebot', 'Bingbot', 'OAI-SearchBot', 'Claude-SearchBot', 'PerplexityBot']) {
+    assert.equal(decision(changed, agent, '/archives/report'), 'blocked');
+    assert.equal(decision(changed, agent, '/archives/guide'), 'allowed');
+    const closed = generateRobotsTxt({ ...config, existingText: '', disallowPaths: ['/'], botPolicies: getPresetBotPolicies('allow-all') });
+    assert.equal(decision(closed, agent, '/catalog'), 'blocked');
+  }
+  for (const retained of ['# retained comment', 'User-agent: ArchiveBot', 'Disallow: /vault', '/a.xml', '/b.xml']) assert.ok(changed.includes(retained));
+  const training = 'User-agent: __usage_ai-training\rDisallow: /\r';
+  assert.equal(decision(training, 'ClaudeBot', '/'), 'blocked');
+  assert.equal(decision(training + 'User-agent: ClaudeBot\rAllow: /\r', 'ClaudeBot', '/'), 'allowed');
+  assert.equal(decision(training, 'Google-Extended', '/'), 'unspecified');
+  assert.equal(decision('User-agent: *\nDisallow: /\nUser-agent: __usage_ai-training\nAllow: /', 'ClaudeBot', '/'), 'blocked');
+  for (const [rule, path] of [['/古文/', '/%E5%8F%A4%E6%96%87/本文'], ['/catalog', '/%63atalog']]) {
+    assert.equal(decision('User-agent: Googlebot/1.2\rDisallow: ' + rule, 'Googlebot', path), 'blocked');
+  }
+  assert.notEqual(decision('User-agent: *\nDisallow: /a/b', 'Googlebot', '/a%2Fb'), 'blocked');
+});
+
+test('directive scope and preview limits survive recommendations, handoff and Markdown', () => {
+  for (const [rules, header, expected] of [
+    ['max-image-preview:none', null, 'pass'], ['index', 'bingbot: noindex', 'warn'],
+    ['none', null, 'fail'], ['index', 'noindex', 'fail'], ['max-snippet:0', null, 'warn'],
+  ] as const) {
+    const analysis = analyzeHtmlDocument({ html: '<meta name="robots" content="' + rules + '">',
+      finalUrl: 'https://example.com/', xRobotsTag: header });
+    const result = analysis.seoChecks.find(c => c.id === 'indexability')!;
+    assert.equal(result.status, expected);
+    const report = { ...SAMPLE_REPORTS.healthy, seoChecks: [result] };
+    assert.equal(buildPriorityActions(report).some(a => a.id === 'seo-indexability'), expected !== 'pass');
+    assert.ok(generateInspectionMarkdown(report).includes(result.observed));
+    if (header?.startsWith('bingbot')) assert.match(generateHandoffMemo(report), /bingbot 宛て/);
+  }
+});
+
+test('initial HTML measurements separate document facts from editorial checks and unmeasured transport', () => {
+  const url = 'https://example.com/catalog';
+  const html = '<html lang="ja"><head><base href="/guide/"><link rel="canonical" href="book"><meta name="viewport" content="width=1300"></head>' +
+    '<body><main><article><h1></h1><noscript>' + '文'.repeat(70) + '</noscript><p hidden>非表示</p></article></main></body></html>';
+  const a = analyzeHtmlDocument({ html, finalUrl: url, xRobotsTag: null, manual: true });
+  const status = (id: string) => a.seoChecks.find(c => c.id === id)!.status;
+  assert.equal(a.rawText.mainContentCharCount, 70);
+  assert.equal(a.rawText.suspectedClientOnlySpa, false);
+  assert.equal(a.meta.resolvedCanonical, 'https://example.com/guide/book');
+  assert.equal(status('https'), 'info');
+  assert.equal(a.seoSummary.criticalTotal, 4);
+  assert.equal(status('h1'), 'warn');
+  assert.equal(status('lang-viewport'), 'warn');
+  assert.equal(analyzeHtmlDocument({ html: '<link rel="canonical" href="https://example.com/catalog/">', finalUrl: url, xRobotsTag: null })
+    .seoChecks.find(c => c.id === 'canonical')!.status, 'warn');
+  for (const [html, expected, id] of [
+    ['<script type="application/ld+json">{}</script>', 'warn', 'structured-data'],
+    ['<div itemscope itemtype="https://schema.org/Book"></div>', 'info', 'structured-data'],
+    ['<div vocab="https://schema.org/" typeof="Book"></div>', 'info', 'structured-data'],
+    ['<meta property="og:title" content="本"><meta property="og:type" content="book"><meta property="og:image" content="https://example.com/a.jpg"><meta property="og:url" content="https://example.com/book">', 'pass', 'ogp'],
+  ]) assert.equal(analyzeHtmlDocument({html, finalUrl: url, xRobotsTag: null}).seoChecks.find(c => c.id === id)!.status, expected);
+});
+
+test('structured data and meta generators output only supplied dates, authors, prices, and URLs', () => {
+  const config = {
+    template: 'Article' as const, siteUrl: '', siteName: '', logoUrl: '', articleHeadline: '資料案内',
+    articleDescription: '', articleImageUrl: '', authorName: '', datePublished: '', dateModified: '',
+    productName: '資料集', productDescription: '', productImageUrl: '', productPrice: '',
+    productCurrency: 'JPY', productAvailability: '' as const, breadcrumbs: [], faqs: [],
+  };
+  const extract = (snippet: string) => JSON.parse(snippet.split('\n').slice(1, -1).join('\n'));
+  const article = extract(generateJsonLdSnippet(config));
+  for (const field of ['author', 'publisher', 'mainEntityOfPage', 'image', 'datePublished', 'dateModified']) {
+    assert.ok(!(field in article), field);
+  }
+  const product = { ...config, template: 'Product' as const };
+  assert.ok(!('offers' in extract(generateJsonLdSnippet(product))));
+  assert.deepEqual(extract(generateJsonLdSnippet({ ...product, productPrice: '0' })).offers,
+    { '@type': 'Offer', price: '0', priceCurrency: 'JPY' });
+  for (const template of ['BreadcrumbList', 'FAQPage', 'Organization'] as const) {
+    assert.equal(generateJsonLdSnippet({ ...config, template }), '');
+  }
+  const meta = generateMetaTagsSnippet({ title: '資料案内', description: '', siteName: '',
+    canonicalUrl: '', ogUrl: 'https://example.com/social', ogImageUrl: '', twitterCard: 'summary' });
+  assert.doesNotMatch(meta, /canonical|og:image/);
+  assert.match(meta, /og:url" content="https:\/\/example.com\/social"/);
+});
+
+test('optional asset errors, indexes and legacy snapshots keep their evidence', async () => {
+  const sitemap = (rawText: string) => analyzeSitemapXml({ rawText, found: true, url: 'https://example.com/sitemap.xml', source: 'robots.txt', httpStatus: 200 });
+  assert.equal(sitemap('<urlset><url><loc>https://example.com/').state, 'invalid');
+  const index = sitemap('<sitemapindex><sitemap><loc>https://example.com/a.xml</loc></sitemap></sitemapindex>');
+  assert.equal(index.urlEntryCount, 0);
+  assert.equal(index.sitemapEntryCount, 1);
+  const llms = analyzeLlmsTxt({ rawText: '# Guide\n- [本](../book)', found: true, httpStatus: 200, contentType: 'text/plain', fullTxtFound: false, url: 'https://example.com/docs/llms.txt' });
+  assert.equal(llms.linkCount, 1);
+  const before = { ...SAMPLE_REPORTS.healthy, llmsTxt: llms };
+  const after = { ...before, llmsTxt: { ...llms, state: 'unknown' as const, found: false, httpStatus: 503 } };
+  assert.equal(compareReports(before, after).llmsChange, null);
+  assert.match(generateInspectionMarkdown(after), /取得不能・判定保留/);
+  const legacy = { ...before, analysisVersion: undefined };
+  assert.equal(buildPlainSummary(legacy).tone, 'info');
+  assert.match(generateInspectionMarkdown(legacy), /以前の判定基準/);
+  const shared = { ...before, robots: { ...before.robots, sourceText: '# FULL'.repeat(3000) } };
+  const restored = await decodeReportSnapshot((await encodeReportSnapshot(shared)).token);
+  assert.ok(restored);
+  assert.equal(restored.robots.sourceText, undefined);
 });
 
 test('BOT_DETAILED_GUIDES covers all 13 bots with deep beginner guides, valid snippets, and working lookup helpers', () => {
@@ -925,7 +1045,7 @@ test('reportVisuals computes accurate 3-zone thresholds, Priority Top 3 actions,
   const titleT = issueThresholds.find((t) => t.id === 'title')!;
   const textT = issueThresholds.find((t) => t.id === 'main-text')!;
   assert.equal(titleT.status, 'warn');
-  assert.ok(titleT.distanceHint.includes('あと1文字で合格'));
+  assert.ok(titleT.idealRangeLabel.includes('CrawlLensの編集目安'));
   assert.equal(textT.status, 'fail');
   assert.equal(textT.value, 0);
 
@@ -934,7 +1054,7 @@ test('reportVisuals computes accurate 3-zone thresholds, Priority Top 3 actions,
   assert.equal(issueSplit.passed.length, 2);
   // Fail items must always sort ahead of warn items
   assert.equal(issueSplit.issues[0].status, 'fail');
-  assert.equal(issueSplit.issues[1].status, 'fail');
+  assert.equal(issueSplit.issues[1].status, 'warn');
   assert.equal(issueSplit.issues[2].status, 'warn');
 });
 
@@ -1032,8 +1152,8 @@ test('traditional search restrictions reach the verdict, priorities, memo and ex
       assert.ok(buildPlainSummary(report).detail.includes(agent));
       assert.ok(generateHandoffMemo(report).includes(agent));
     }
-    assert.match(generateInspectionMarkdown(report), /従来検索ボット許可/);
-    assert.match(buildShareSummaryText(report), /従来検索ボット許可/);
+    assert.match(generateInspectionMarkdown(report), /従来検索ボットの設定上の許可/);
+    assert.match(buildShareSummaryText(report), /従来検索ボットの設定上の許可/);
   }
 });
 
@@ -1060,8 +1180,8 @@ test('missing files permit crawling while unreadable or omitted rules remain unk
     assert.match(buildPlainSummary(report).headline, /判定不能/);
     assert.match(buildPlainSummary({ ...report, isManual: true }).detail, /未入力/);
     assert.equal(buildPriorityActions(report)[0].id, 'robots-unknown');
-    assert.match(generateInspectionMarkdown(report), /従来検索ボット許可\*\*: 判定不能/);
-    assert.match(buildShareSummaryText(report), /AI検索ボット許可: 判定不能/);
+    assert.match(generateInspectionMarkdown(report), /従来検索ボットの設定上の許可\*\*: 判定不能/);
+    assert.match(buildShareSummaryText(report), /AI検索ボットの設定上の許可: 判定不能/);
     assert.match(generateHandoffMemo(report), /判定不能/);
     assert.equal(compareReports(SAMPLE_REPORTS['blocked-spa'], report).botChanges.length, 0);
     const legacy = { ...SAMPLE_REPORTS.healthy.robots, found: false, httpStatus };

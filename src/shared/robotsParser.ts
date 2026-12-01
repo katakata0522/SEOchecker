@@ -15,7 +15,7 @@ export const BOT_DEFINITIONS: BotDefinition[] = [
     description:
       'Googleの通常検索およびAI Overviews（AIによる概要）のインデックス収集に使われる基本クローラー。',
     officialDocNote:
-      'Google検索とAI Overviewsに表示させたい場合は許可が必要です。',
+      '許可するとGoogleが本文を巡回できます。検索登録やAIによる概要への掲載は別途決まります。',
   },
   {
     userAgent: 'Bingbot',
@@ -80,7 +80,7 @@ export const BOT_DEFINITIONS: BotDefinition[] = [
     description:
       'Claude上でユーザーがWeb参照を伴う質問をした際、その場でページを取得するためのボット。',
     officialDocNote:
-      '自動巡回ではなく、ユーザー操作を起点にリアルタイム取得を行います。',
+      'AnthropicはClaude-Userに対するrobots.txtの拒否を尊重すると説明しています。',
   },
   {
     userAgent: 'Perplexity-User',
@@ -102,7 +102,7 @@ export const BOT_DEFINITIONS: BotDefinition[] = [
     description:
       '将来のAI基盤モデル学習データの収集を目的としたOpenAIのクローラー。',
     officialDocNote:
-      '拒否してもOAI-SearchBotを許可していればChatGPT検索の引用対象に残ります。',
+      '学習用データ収集の設定です。ChatGPT検索の巡回はOAI-SearchBotで個別に指定します。',
   },
   {
     userAgent: 'ClaudeBot',
@@ -113,18 +113,18 @@ export const BOT_DEFINITIONS: BotDefinition[] = [
     description:
       'Claudeの基盤モデル学習や品質向上のためのデータ収集を行うクローラー。',
     officialDocNote:
-      '学習データへの利用を控えたい場合に個別にDisallow指定されます。',
+      'Anthropicは共通の学習シグナル __usage_ai-training を段階導入しています。ClaudeBotの個別指定を優先します。',
   },
   {
     userAgent: 'Google-Extended',
-    name: 'Gemini / Vertex 利用管理',
+    name: 'Google 生成AI製品の利用管理',
     provider: 'Google',
     role: 'ai-training',
     roleLabel: 'AI学習・生成AI利用',
     description:
       'Gemini等の次世代モデル学習およびGeminiアプリ・Vertex AIでの根拠参照（グラウンディング）への利用を管理する専用トークン。',
     officialDocNote:
-      '専用クローラーではなくGooglebot等が参照する制御トークンです。拒否してもGoogle通常検索やAI Overviewsには影響しません。',
+      'Googleが収集したデータのGemini学習・対象製品での根拠参照を制御します。検索内のAI機能には別の設定があります。',
   },
   {
     userAgent: 'CCBot',
@@ -135,7 +135,7 @@ export const BOT_DEFINITIONS: BotDefinition[] = [
     description:
       '世界中の公開Webデータセットを構築するクローラー。多くのAI学習コーパスに利用されます。',
     officialDocNote:
-      'オープンな学習コーパスへの収録を避けたいメディアでよくブロックされます。',
+      '設定の対象はCommon Crawlによる公開データセットの収集です。収録後の学習利用は計測していません。',
   },
   {
     userAgent: 'Applebot-Extended',
@@ -146,7 +146,7 @@ export const BOT_DEFINITIONS: BotDefinition[] = [
     description:
       'Apple Intelligence等の基盤モデル学習にコンテンツを利用するかを制御する専用トークン。',
     officialDocNote:
-      '拒否してもApplebotによるSiri・Spotlight・Safari検索の掲載自体には影響しません。',
+      'Applebotが集めたデータの基盤モデル学習への利用を制御します。Applebotの検索巡回とは別の指定です。',
   },
 ];
 
@@ -167,7 +167,7 @@ export interface ParsedRobotsFile {
 }
 
 export function parseRobotsTxt(content: string): ParsedRobotsFile {
-  const lines = content.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').split('\n');
+  const lines = content.replace(/^\uFEFF/, '').split(/\r\n|[\r\n]/);
   const groups: RobotsGroup[] = [];
   const sitemaps: string[] = [];
 
@@ -204,10 +204,7 @@ export function parseRobotsTxt(content: string): ParsedRobotsFile {
     }
 
     if (key === 'allow' || key === 'disallow') {
-      if (!currentGroup) {
-        currentGroup = { agents: ['*'], rules: [] };
-        groups.push(currentGroup);
-      }
+      if (!currentGroup) continue;
       seenRuleInGroup = true;
       currentGroup.rules.push({
         directive: key,
@@ -220,69 +217,39 @@ export function parseRobotsTxt(content: string): ParsedRobotsFile {
   return { groups, sitemaps };
 }
 
-function escapeRegex(text: string): string {
-  return text.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
+function normalizeRobotsPath(path: string): string {
+  return path.replace(/%[\da-f]{2}|[^\x00-\x7f]/giu, (part) => {
+    if (!part.startsWith('%')) return encodeURIComponent(part.length === 1 && /[\uD800-\uDFFF]/.test(part) ? '\uFFFD' : part);
+    const character = String.fromCharCode(parseInt(part.slice(1), 16));
+    return /^[A-Za-z0-9._~-]$/.test(character) ? character : part.toUpperCase();
+  });
 }
 
-function matchesRobotsPattern(path: string, pattern: string): boolean {
-  if (pattern === '') return false;
-  if (pattern.length > 512) return path.startsWith(pattern.slice(0, 512));
-  const endsWithAnchor = pattern.endsWith('$');
-  const core = (endsWithAnchor ? pattern.slice(0, -1) : pattern).replace(/\*+/g, '*');
-  const regexStr =
-    '^' + core.split('*').map(escapeRegex).join('.*') + (endsWithAnchor ? '$' : '');
-  try {
-    return new RegExp(regexStr).test(path);
-  } catch {
-    return path.startsWith(pattern);
+function matchesRobotsPattern(path: string, rule: string): boolean {
+  if (!rule) return false;
+  const anchored = rule.endsWith('$');
+  const pattern = anchored ? rule.slice(0, -1) : rule;
+  const parts = pattern.split('*');
+  if (parts.length === 1) return anchored ? path === pattern : path.startsWith(pattern);
+  const first = parts.shift()!;
+  const last = parts.pop()!;
+  if (!path.startsWith(first)) return false;
+  let offset = first.length;
+  for (const part of parts) {
+    if (!part) continue;
+    const match = path.indexOf(part, offset);
+    if (match < 0) return false;
+    offset = match + part.length;
   }
+  return anchored ? path.endsWith(last) && path.length - last.length >= offset : path.indexOf(last, offset) >= 0;
 }
 
-export function evaluateBotAgainstRobots(
-  parsed: ParsedRobotsFile,
-  bot: BotDefinition,
-  targetPath: string
-): BotAccessResult {
-  const pathToCheck = targetPath.startsWith('/') ? targetPath : `/${targetPath}`;
-  const targetUa = bot.userAgent.toLowerCase();
-
-  // RFC 9309: exact/specific User-Agent group takes precedence over '*' wildcard group
-  const specificRules: RobotsRule[] = [];
-  const wildcardRules: RobotsRule[] = [];
-  let matchedSpecificAgent: string | null = null;
-
-  for (const group of parsed.groups) {
-    const exactMatch = group.agents.find((a) => a === targetUa);
-    if (exactMatch) {
-      matchedSpecificAgent = bot.userAgent;
-      specificRules.push(...group.rules);
-    } else if (group.agents.includes('*')) {
-      wildcardRules.push(...group.rules);
-    }
-  }
-
-  const activeRules = matchedSpecificAgent ? specificRules : wildcardRules;
-  const matchedAgent = matchedSpecificAgent ?? (wildcardRules.length > 0 ? '*' : null);
-
-  if (!matchedAgent || activeRules.length === 0) {
-    return {
-      userAgent: bot.userAgent,
-      name: bot.name,
-      provider: bot.provider,
-      role: bot.role,
-      roleLabel: bot.roleLabel,
-      status: 'unspecified',
-      matchedAgent: null,
-      matchedRule: null,
-      note: '個別ルール記載なし（既定で巡回許可）',
-    };
-  }
-
+function selectRobotsRule(rules: RobotsRule[], pathToCheck: string): RobotsRule | null {
   // RFC 9309 longest-match precedence; on equal length, Allow wins over Disallow
   let winningRule: RobotsRule | null = null;
   let winningLength = -1;
 
-  for (const rule of activeRules) {
+  for (const rule of rules) {
     if (rule.directive === 'disallow' && rule.pattern === '') {
       if (0 > winningLength || (0 === winningLength && winningRule?.directive === 'disallow')) {
         winningRule = { directive: 'allow', pattern: '', rawLine: 'Disallow: (空＝許可)' };
@@ -291,8 +258,9 @@ export function evaluateBotAgainstRobots(
       continue;
     }
 
-    if (matchesRobotsPattern(pathToCheck, rule.pattern)) {
-      const len = rule.pattern.length;
+    const pattern = normalizeRobotsPath(rule.pattern);
+    if (pathToCheck !== '/robots.txt' && matchesRobotsPattern(pathToCheck, pattern)) {
+      const len = pattern.replace(/%[\dA-F]{2}/g, 'x').length;
       if (
         len > winningLength ||
         (len === winningLength &&
@@ -303,6 +271,59 @@ export function evaluateBotAgainstRobots(
         winningLength = len;
       }
     }
+  }
+
+  return winningRule;
+}
+
+export function evaluateBotAgainstRobots(
+  parsed: ParsedRobotsFile,
+  bot: BotDefinition,
+  targetPath: string
+): BotAccessResult {
+  const pathToCheck = normalizeRobotsPath(targetPath.startsWith('/') ? targetPath : `/${targetPath}`);
+  const targetUa = bot.userAgent.toLowerCase();
+
+  // RFC 9309: exact/specific User-Agent group takes precedence over '*' wildcard group
+  const specificRules: RobotsRule[] = [];
+  const wildcardRules: RobotsRule[] = [];
+  let matchedSpecificAgent: string | null = null;
+  const trainingGroups = parsed.groups.filter(g => g.agents.includes('__usage_ai-training'));
+
+  for (const group of parsed.groups) {
+    const exactMatch = group.agents.find((a) => a === targetUa || (bot.provider === 'Google' && a.replace(/(?:\/[^\s]*|\*)$/, '') === targetUa));
+    if (exactMatch) {
+      matchedSpecificAgent = bot.userAgent;
+      specificRules.push(...group.rules);
+    } else if (group.agents.includes('*')) {
+      wildcardRules.push(...group.rules);
+    }
+  }
+
+  const activeRules = matchedSpecificAgent ? specificRules : wildcardRules;
+  let matchedAgent = matchedSpecificAgent ?? (wildcardRules.length ? '*' : null);
+  let winningRule = selectRobotsRule(activeRules, pathToCheck);
+  // A training preference cannot grant access to a path closed to the crawler.
+  if (!matchedSpecificAgent && targetUa === 'claudebot' && winningRule?.directive !== 'disallow') {
+    const trainingRule = selectRobotsRule(trainingGroups.flatMap(group => group.rules), pathToCheck);
+    if (trainingRule) {
+      matchedAgent = '__usage_ai-training';
+      winningRule = trainingRule;
+    }
+  }
+
+  if (!matchedAgent) {
+    return {
+      userAgent: bot.userAgent,
+      name: bot.name,
+      provider: bot.provider,
+      role: bot.role,
+      roleLabel: bot.roleLabel,
+      status: 'unspecified',
+      matchedAgent: null,
+      matchedRule: null,
+      note: '該当するルールなし（設定上は許可）',
+    };
   }
 
   if (!winningRule) {
@@ -331,8 +352,10 @@ export function evaluateBotAgainstRobots(
     status: blocked ? 'blocked' : 'allowed',
     matchedAgent,
     matchedRule: winningRule.rawLine,
-    note: blocked
-      ? `${matchedAgent} のルール（${winningRule.rawLine}）により巡回拒否`
+    note: matchedAgent === '__usage_ai-training'
+      ? '共通の学習シグナル（' + winningRule.rawLine + '）による学習利用の' + (blocked ? '拒否' : '許可') + '指定です。'
+      : blocked
+      ? `${matchedAgent} のルール（${winningRule.rawLine}）により拒否指定`
       : `${matchedAgent} のルール（${winningRule.rawLine}）により許可`,
   };
 }
@@ -344,6 +367,7 @@ export function analyzeRobotsTxt(params: {
   error: string | null;
   rawText: string;
   targetPath: string;
+  truncated?: boolean;
 }): RobotsAnalysis {
   const parsed = params.found ? parseRobotsTxt(params.rawText) : { groups: [], sitemaps: [] };
   const bots = BOT_DEFINITIONS.map((def) =>
@@ -356,6 +380,8 @@ export function analyzeRobotsTxt(params: {
     httpStatus: params.httpStatus,
     error: params.error,
     rawSnippet: params.rawText.slice(0, 3000),
+    sourceText: params.found && !params.truncated ? params.rawText : undefined,
+    truncated: params.truncated,
     sitemaps: parsed.sitemaps,
     bots,
   });
@@ -364,7 +390,7 @@ export function analyzeRobotsTxt(params: {
 // Use the same evidence when reading an older report. rawSnippet can be truncated,
 // so keep its original per-bot decisions whenever the rules were available.
 export function summarizeRobotsAccess(robots: Omit<RobotsAnalysis, 'summary'>): RobotsAnalysis {
-  const known = robots.found || robots.httpStatus === 404 || robots.httpStatus === 410;
+  const known = !robots.truncated && (robots.found || robots.httpStatus === 404 || robots.httpStatus === 410);
   const bots = known ? robots.bots : robots.bots.map((bot): BotAccessResult => ({
     ...bot,
     status: 'unknown',
@@ -397,6 +423,10 @@ export function summarizeRobotsAccess(robots: Omit<RobotsAnalysis, 'summary'>): 
   };
 }
 
+export function botPolicyNote(userAgent: string): string {
+  return BOT_DEFINITIONS.find(bot => bot.userAgent === userAgent)?.officialDocNote ?? '';
+}
+
 export function formatBotCount(count: number | null, total: number, suffix = ''): string {
   return count === null ? '判定不能' : `${count} / ${total}${suffix}`;
 }
@@ -408,6 +438,7 @@ export function getBlockedSearchBots(robots: RobotsAnalysis): BotAccessResult[] 
 }
 
 export function robotsEvidenceNote(robots: RobotsAnalysis, isManual = false): string {
+  if (robots.truncated) return 'robots.txt が取得上限（500 KiB）を超えています。全文を確認できず、巡回ルールは判定不能です。';
   if (robots.found) return '入力または取得した robots.txt のルールで判定しています。';
   if (robots.summary.searchAllowed !== null) {
     return `HTTP ${robots.httpStatus}。robots.txt は見つかりませんでした。このファイルによる巡回制限はありません。`;
@@ -456,68 +487,107 @@ export function extractWildcardDisallowPaths(rawRobotsTxt: string): string[] {
   return paths;
 }
 
+interface SourceGroup {
+  agents: string[];
+  lines: string[];
+}
+
+// Preserve comments, extension directives and unlisted agents when editing an existing file.
+function readSourceGroups(text: string) {
+  const preamble: string[] = [];
+  const groups: SourceGroup[] = [];
+  const sitemaps: string[] = [];
+  let group: SourceGroup | undefined;
+  let hasRule = false;
+  for (const line of text.replace(/^\uFEFF/, '').split(/\r\n|[\r\n]/)) {
+    const directive = line.split('#', 1)[0].trim();
+    const agent = /^user-agent\s*:\s*(\S+)/i.exec(directive);
+    if (agent) {
+      if (!group || hasRule) {
+        group = { agents: [], lines: [] };
+        groups.push(group);
+        hasRule = false;
+      }
+      group.agents.push(agent[1]);
+      const comment = line.indexOf('#');
+      if (comment >= 0) group.lines.push(line.slice(comment));
+    } else if (/^sitemap\s*:/i.test(directive)) {
+      sitemaps.push(line);
+    } else {
+      (group?.lines ?? preamble).push(line);
+      if (/^(allow|disallow)\s*:/i.test(directive)) hasRule = true;
+    }
+  }
+  return { groups, preamble, sitemaps };
+}
+
 export function generateRobotsTxt(config: RobotsGeneratorConfig): string {
-  const includeComments = Boolean(config.includeComments);
-  const lines: string[] = [];
+  const source = config.existingText ?? '';
+  const paths = [...new Set(config.disallowPaths
+    .map(p => p.split(/[\r\n#]/, 1)[0].trim()).filter(Boolean)
+    .map(p => p.startsWith('/') ? p : '/' + p))];
+  const inherited = extractWildcardDisallowPaths(source);
+  const addedPaths = paths.filter(p => !inherited.includes(p));
+  const removedPaths = inherited.filter(p => !paths.includes(p));
+  const original = readSourceGroups(source);
+  const sitemap = config.sitemapUrl.split(/[\r\n#]/, 1)[0].trim();
+  const firstSitemap = parseRobotsTxt(source).sitemaps[0] ?? '';
+  if (source && !Object.keys(config.botPolicies).length && !addedPaths.length &&
+      !removedPaths.length && sitemap === firstSitemap && !config.includeComments) return source;
 
-  if (includeComments) {
-    lines.push(
-      '# Search and AI crawler access policy',
-      '# Note: Changes may take up to 24 hours to be reflected by crawlers',
-      ''
-    );
+  const output: string[] = config.includeComments ? ['# Search and AI crawler access policy'] : [];
+  output.push(...original.preamble);
+  const wildcardRules = original.groups.filter(g => g.agents.includes('*')).flatMap(g => g.lines)
+    .filter(line => /^(allow|disallow)\s*:/i.test(line.trim()));
+  const knownAgents = new Set(original.groups.flatMap(g => g.agents.map(a => a.toLowerCase())));
+  const policies = new Map(Object.entries(config.botPolicies).map(([ua, policy]) => [ua.toLowerCase(), policy]));
+  if (!knownAgents.has('*')) original.groups.unshift({ agents: ['*'], lines: [] });
+  for (const bot of BOT_DEFINITIONS) {
+    const ua = bot.userAgent.toLowerCase();
+    if (!policies.has(ua) || knownAgents.has(ua)) continue;
+    if (bot.role === 'search' && policies.get(ua) === 'allow' && !wildcardRules.some(line => /^disallow\s*:\s*\/\s*(?:#.*)?$/i.test(line.trim()))) continue;
+    original.groups.push({ agents: [bot.userAgent], lines: [...wildcardRules] });
   }
 
-  lines.push('User-agent: *', 'Allow: /');
-
-  const cleanPaths = config.disallowPaths
-    .map((p) => p.replace(/[\r\n#].*$/g, '').trim())
-    .filter((p) => p.length > 0)
-    .map((p) => (p.startsWith('/') ? p : `/${p}`));
-
-  for (const path of cleanPaths) {
-    lines.push(`Disallow: ${path}`);
+  for (const group of original.groups) {
+    // Split shared groups only when their resulting directives differ.
+    const variants = new Map<string, string[]>();
+    for (const agent of group.agents) {
+      const policy = policies.get(agent.toLowerCase());
+      const common = agent === '*';
+      const rules: string[] = [];
+      for (const line of group.lines) {
+        if (!line.trim()) continue;
+        const rule = /^(allow|disallow)\s*:\s*([^#]*)/i.exec(line.trim());
+        if (rule) {
+          const value = rule[2].trim();
+          if (policy === 'disallow') continue;
+          if (policy === 'allow' && rule[1].toLowerCase() === 'disallow' && value === '/' && !paths.includes('/')) continue;
+          if ((common || policy === 'allow') && rule[1].toLowerCase() === 'disallow' && removedPaths.includes(value)) continue;
+          if ((common || policy === 'allow' || addedPaths.includes('/')) && rule[1].toLowerCase() === 'allow' && value === '/' && paths.includes('/')) continue;
+        }
+        rules.push(line);
+      }
+      if (policy === 'disallow') {
+        rules.push('Disallow: /');
+      } else {
+        const commonPaths = common || policy === 'allow' ? paths : addedPaths;
+        if (policy === 'allow' && !paths.includes('/') && !rules.some(line => /^(allow|disallow)\s*:\s*\/\s*(?:#.*)?$/i.test(line.trim()))) rules.unshift('Allow: /');
+        for (const p of commonPaths) {
+          if (!rules.some(line => line.split('#', 1)[0].trim().replace(/^disallow\s*:\s*/i, 'Disallow: ') === 'Disallow: ' + p)) {
+            rules.push('Disallow: ' + p);
+          }
+        }
+        if (!rules.some(line => /^(allow|disallow)\s*:/i.test(line.trim()))) rules.push('Allow: /');
+      }
+      const body = rules.join('\n');
+      variants.set(body, [...(variants.get(body) ?? []), agent]);
+    }
+    for (const [body, agents] of variants) output.push(...agents.map(a => 'User-agent: ' + a), body, '');
   }
-
-  const aiSearchBots = BOT_DEFINITIONS.filter((b) => b.role === 'ai-search');
-  const aiUserBots = BOT_DEFINITIONS.filter((b) => b.role === 'ai-user');
-  const aiTrainingBots = BOT_DEFINITIONS.filter((b) => b.role === 'ai-training');
-
-  lines.push('');
-  if (includeComments) {
-    lines.push('# AI Search & Citation Bots');
+  const sitemapLines = original.sitemaps.slice();
+  if (sitemap !== firstSitemap || !sitemapLines.length) {
+    sitemapLines.splice(0, 1, ...(sitemap ? ['Sitemap: ' + sitemap] : []));
   }
-  for (const bot of aiSearchBots) {
-    const policy = config.botPolicies[bot.userAgent] ?? 'allow';
-    lines.push(`User-agent: ${bot.userAgent}`);
-    lines.push(policy === 'disallow' ? 'Disallow: /' : 'Allow: /');
-    lines.push('');
-  }
-
-  if (includeComments) {
-    lines.push('# User-Triggered Fetchers');
-  }
-  for (const bot of aiUserBots) {
-    const policy = config.botPolicies[bot.userAgent] ?? 'allow';
-    lines.push(`User-agent: ${bot.userAgent}`);
-    lines.push(policy === 'disallow' ? 'Disallow: /' : 'Allow: /');
-    lines.push('');
-  }
-
-  if (includeComments) {
-    lines.push('# AI Training & Model Data Controls');
-  }
-  for (const bot of aiTrainingBots) {
-    const policy = config.botPolicies[bot.userAgent] ?? 'disallow';
-    lines.push(`User-agent: ${bot.userAgent}`);
-    lines.push(policy === 'disallow' ? 'Disallow: /' : 'Allow: /');
-    lines.push('');
-  }
-
-  const sitemap = config.sitemapUrl.replace(/[\r\n#]+.*$/g, '').trim();
-  if (sitemap) {
-    lines.push(`Sitemap: ${sitemap}`);
-  }
-
-  return lines.join('\n').trim() + '\n';
+  return [...output, ...sitemapLines].join('\n').trim() + '\n';
 }

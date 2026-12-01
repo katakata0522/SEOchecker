@@ -6,17 +6,16 @@
     <title>CrawlLens — 無料SEO・AI検索クローラー技術チェッカー</title>
     <meta
       name="description"
-      content="登録不要・URL1本で従来SEOの基礎・AI検索ボットとAI学習ボットの許可設定（robots.txt）・JSなしの本文読取・構造化データ・llms.txtを事実ベースで即診断できる無料チェッカー。"
+      content="登録不要・URL1本で従来SEOの基礎・AI検索ボットとAI学習ボットの許可設定（robots.txt）・JSなしの本文読取・構造化データ・llms.txtを診断できる無料チェッカー。"
     />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="canonical" href="https://crawllens.app/" />
     <meta property="og:site_name" content="CrawlLens" />
     <meta property="og:locale" content="ja_JP" />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="CrawlLens — 無料SEO・AI検索クローラー技術チェッカー" />
     <meta
       property="og:description"
-      content="登録不要・URL1本で従来SEOの基礎・AI検索ボットとAI学習ボットの許可設定（robots.txt）・JSなしの本文読取・構造化データ・llms.txtを事実ベースで即診断できる無料チェッカー。"
+      content="登録不要・URL1本で従来SEOの基礎・AI検索ボットとAI学習ボットの許可設定（robots.txt）・JSなしの本文読取・構造化データ・llms.txtの設定を診断できる無料チェッカー。"
     />
     <meta property="og:image" content="/og-image.jpg" />
     <meta property="og:image:alt" content="CrawlLens 無料SEO・AI検索クローラー技術チェッカー" />
@@ -24,10 +23,10 @@
     <meta name="twitter:title" content="CrawlLens — 無料SEO・AI検索クローラー技術チェッカー" />
     <meta
       name="twitter:description"
-      content="登録不要・URL1本で従来SEOの基礎・AI検索ボットとAI学習ボットの許可設定・JSなしの本文読取を事実ベースで即診断。"
+      content="登録不要・URL1本で従来SEOの基礎・AI検索ボットとAI学習ボットの許可設定・JSなしの本文を確認。"
     />
     <meta name="twitter:image" content="/og-image.jpg" />
-    <script type="application/ld+json">
+    <script id="crawllens-app-schema" type="application/ld+json">
       {
         "@context": "https://schema.org",
         "@type": "WebApplication",
@@ -36,7 +35,7 @@
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "All",
         "inLanguage": "ja",
-        "description": "登録不要・URL1本で従来SEOの基礎・AI検索ボットとAI学習ボットの許可設定（robots.txt）・JSなしの本文読取・構造化データ・llms.txtを事実ベースで即診断できる無料チェッカー。",
+        "description": "登録不要・URL1本で従来SEOの基礎・AI検索ボットとAI学習ボットの許可設定（robots.txt）・JSなしの本文読取・構造化データ・llms.txtの設定を診断できる無料チェッカー。",
         "offers": {
           "@type": "Offer",
           "price": "0",
@@ -45,7 +44,7 @@
         "featureList": [
           "主要13種の検索・AIボット（Googlebot・OAI-SearchBot・PerplexityBot・GPTBot等）のrobots.txt許可判定",
           "JavaScriptなしでの初期HTML本文読み取りチェック",
-          "基礎SEO（必須5項目＋推奨5項目）・構造化データ（JSON-LD）・llms.txt検証",
+          "基礎SEO（基本5項目・補助5項目）・構造化データ（JSON-LD）・llms.txt検証",
           "robots.txt・llms.txt・JSON-LD修正コード自動生成および印刷・PDF保存"
         ]
       }
@@ -62,17 +61,17 @@
       <main style="max-width:760px;margin:0 auto;padding:48px 24px;font-family:'Noto Sans JP',sans-serif;line-height:1.8;color:#0F172A;">
         <h1>CrawlLens — 無料SEO・AI検索クローラー技術チェッカー</h1>
         <p>
-          URLを1つ入れるだけで、「Google検索やAI検索から正しく読み取れるか」「意図せずAI検索ボットを拒否していないか」「JavaScriptを動かさないAIボットから本文が見えているか」を登録不要・無料で確認できる技術診断ツールです。
+          公開URLや貼り付けたHTMLから、検索に関わる設定を確認できます。robots.txtのルールと初期HTMLの本文を読み取り、観測値と判定理由を表示します。
         </p>
         <h2>主な診断機能</h2>
         <ul>
-          <li>従来検索・AI検索引用・ユーザー操作時取得・AI学習の4役割（計13種）の robots.txt 巡回可否チェック</li>
+          <li>従来検索・AI検索引用・ユーザー操作時取得・AI学習の4役割（計13種）の robots.txt 設定の確認</li>
           <li>JavaScriptなしでの初期HTML本文の抽出と文字数確認</li>
-          <li>基礎SEO（HTTPS・noindex・title・H1・description・canonical・OGP・JSON-LD・sitemap.xml・llms.txt）の事実ベース診断</li>
+          <li>基礎SEO（HTTPS・noindex・title・H1・description・canonical・OGP・JSON-LD・初期本文・言語と画面幅）の確認</li>
           <li>そのまま使える robots.txt・llms.txt・JSON-LD の修正コード作成と依頼メモ出力</li>
         </ul>
         <p>
-          公開されているHTML・robots.txt・llms.txt・sitemap.xmlの検証事実のみをその場で解析して表示します。入力URLや診断結果をサーバーへ保存することはありません。
+          公開されているHTML・robots.txt・llms.txt・sitemap.xmlの設定を解析し、取得した内容とCrawlLensの目安を表示します。入力URLや診断結果をサーバーへ保存することはありません。
         </p>
       </main>
     </div>

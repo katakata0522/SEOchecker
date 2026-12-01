@@ -1,8 +1,6 @@
 {
-  "name": "Extension Scout — Chrome拡張アイデア・リサーチラボ",
-  "description": "競合の少なさ・実用性・2026年の時代ニーズ・収益性・MVP手軽さの5軸で厳選Chrome拡張アイデアを多角的に分析・比較・発想できるリサーチワークスペース。",
+  "name": "CrawlLens",
+  "description": "公開HTML・robots.txt・サイトマップと検索・AI向けの設定を確認する技術診断ツール。",
   "requestFramePermissions": [],
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
-  ]
+  "majorCapabilities": []
 }

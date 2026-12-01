@@ -68,6 +68,8 @@ export interface RobotsAnalysis {
   httpStatus: number | null;
   error: string | null;
   rawSnippet: string;
+  sourceText?: string;
+  truncated?: boolean;
   sitemaps: string[];
   bots: BotAccessResult[];
   summary: {
@@ -133,6 +135,7 @@ export interface JsonLdItem {
   index: number;
   valid: boolean;
   types: string[];
+  schemaTyped?: boolean;
   hasAuthor: boolean;
   hasDatePublished: boolean;
   hasDateModified: boolean;
@@ -146,7 +149,9 @@ export interface LlmsTxtAnalysis {
   found: boolean;
   httpStatus: number | null;
   isLikelyHtmlFallback: boolean;
+  state?: AssetState;
   fullTxtFound: boolean;
+  fullTxtState?: AssetState;
   title: string | null;
   summaryLine: string | null;
   linkCount: number;
@@ -155,11 +160,18 @@ export interface LlmsTxtAnalysis {
   note: string;
 }
 
+export type AssetState = 'found' | 'missing' | 'unknown' | 'unmeasured' | 'invalid';
+
 export interface SitemapAnalysis {
   url: string;
   found: boolean;
   httpStatus: number | null;
   isXml: boolean;
+  state?: AssetState;
+  sitemapEntryCount?: number;
+  checkedCount?: number;
+  declaredCount?: number;
+  incomplete?: boolean;
   urlEntryCount: number;
   source: 'robots.txt' | 'default-path';
 }
@@ -181,10 +193,13 @@ export interface PageMetaSummary {
   description: string;
   descriptionLength: number;
   canonical: string | null;
+  resolvedCanonical?: string | null;
   metaRobots: string | null;
   xRobotsTag: string | null;
   htmlLang: string | null;
   viewport: string | null;
+  ogType?: string | null;
+  ogUrl?: string | null;
   ogTitle: string | null;
   ogDescription: string | null;
   ogImage: string | null;
@@ -234,6 +249,7 @@ export interface RedirectHop {
 
 export interface InspectionReport {
   id: string;
+  analysisVersion?: number;
   isDemo?: boolean;
   isManual?: boolean;
   demoLabel?: string;
@@ -241,7 +257,7 @@ export interface InspectionReport {
   inputUrl: string;
   finalUrl: string;
   origin: string;
-  httpStatus: number;
+  httpStatus: number | null;
   redirectCount: number;
   redirectChain?: RedirectHop[];
   responseTimeMs: number;
@@ -270,7 +286,7 @@ export interface HistoryEntry {
   inspectedAt: string;
   finalUrl: string;
   title: string;
-  httpStatus: number;
+  httpStatus: number | null;
   wafBlocked: boolean;
   htmlUnavailable?: boolean;
   isManual?: boolean;
@@ -294,6 +310,7 @@ export type RobotsPresetId =
 
 export interface RobotsGeneratorConfig {
   preset: RobotsPresetId;
+  existingText?: string;
   botPolicies: Record<string, 'allow' | 'disallow'>;
   disallowPaths: string[];
   sitemapUrl: string;
@@ -301,6 +318,8 @@ export interface RobotsGeneratorConfig {
 }
 
 export interface MetaTagGeneratorConfig {
+  ogType?: string;
+  ogUrl?: string;
   title: string;
   description: string;
   canonicalUrl: string;
@@ -355,7 +374,7 @@ export interface JsonLdGeneratorConfig {
   productImageUrl: string;
   productPrice: string;
   productCurrency: string;
-  productAvailability: 'InStock' | 'OutOfStock' | 'PreOrder';
+  productAvailability: '' | 'InStock' | 'OutOfStock' | 'PreOrder';
   breadcrumbs: BreadcrumbEntry[];
   faqs: FaqPair[];
 }

@@ -1,3 +1,5 @@
+import { ANALYSIS_VERSION, historicalNote, isCurrentReport, reportTargetLabel } from './reportVersion.ts';
+import { assetState, llmsLabel, sitemapLabel } from './assetStatus.ts';
 import type {
   CheckSeverity,
   GeneratorTabId,
@@ -10,7 +12,7 @@ import type {
   ReportDiff,
   ReportSeoDiff,
 } from './types.ts';
-import { formatBotCount, getBlockedSearchBots, robotsEvidenceNote } from './robotsParser.ts';
+import { botPolicyNote, formatBotCount, getBlockedSearchBots, robotsEvidenceNote } from './robotsParser.ts';
 
 export async function copyTextToClipboard(text: string): Promise<boolean> {
   try {
@@ -55,6 +57,7 @@ export function downloadTextFile(
 }
 
 export function buildPlainSummary(report: InspectionReport): PlainSummary {
+  if (!isCurrentReport(report)) return { tone: 'info', headline: '以前の判定基準で保存した診断', detail: historicalNote };
   const htmlUnavailable = report.htmlUnavailable || report.wafBlocked;
   const checks = htmlUnavailable ? [] : report.seoChecks;
   const criticalFails = checks.filter(
@@ -111,7 +114,7 @@ export function buildPlainSummary(report: InspectionReport): PlainSummary {
             .join('・')}）`
         );
       }
-      reasons.push(`必須の基本チェックで${parts.join('・')}`);
+      reasons.push(`基本チェックで${parts.join('・')}`);
     }
     if (blockedSearch.length > 0) {
       reasons.unshift(`${blockedSearch.map((b) => b.userAgent).join('・')} の巡回が、このURLで拒否されています`);
@@ -135,19 +138,19 @@ export function buildPlainSummary(report: InspectionReport): PlainSummary {
 
   if (criticalWarns.length > 0 || recommendedHints.length > 0) {
     const hintParts: string[] = [];
-    if (criticalWarns.length > 0) hintParts.push(`必須の確認推奨 ${criticalWarns.length}件`);
-    if (recommendedHints.length > 0) hintParts.push(`推奨・加点 ${recommendedHints.length}件`);
+    if (criticalWarns.length > 0) hintParts.push(`基本項目で確認推奨 ${criticalWarns.length}件`);
+    if (recommendedHints.length > 0) hintParts.push(`補助 ${recommendedHints.length}件`);
     return {
       tone: 'warn',
-      headline: '検索ボットの巡回は許可されています。HTMLに確認項目があります',
+      headline: 'robots.txt に検索巡回の拒否はありません。HTMLに確認項目があります',
       detail: `${hintParts.join('・')}。各項目の設定値と判定理由を確認できます。`,
     };
   }
 
   return {
     tone: 'ok',
-    headline: '検索ボットの巡回は許可され、SEOの基本項目も良好です',
-    detail: 'このURLへの巡回を制限する設定は見つかりませんでした。確認したHTML項目はすべて合格です。',
+    headline: '確認できた設定に要対応の項目はありません',
+    detail: 'このURLの検索巡回を拒否する設定は見つかりませんでした。HTMLの集計から未計測・参考情報は除いています。',
   };
 }
 
@@ -207,7 +210,7 @@ export function generateSpaFixPrompt(params: {
   pageTitle: string;
   mainCharCount: number;
 }): string {
-  const url = params.targetUrl.trim() || 'https://example.com/';
+  const url = params.targetUrl.trim() || '想定URL未入力';
   const title = params.pageTitle.trim() || '対象ページ';
   const frameworkInstructions: Record<SpaFrameworkId, string[]> = {
     'vite-react': [
@@ -238,9 +241,9 @@ export function generateSpaFixPrompt(params: {
     '# AI検索・SEO向け：初期HTML本文出力（SPA対策）の修正依頼',
     '',
     `対象ページ: ${title}（${url}）`,
-    `現状の診断結果: JavaScriptを実行しないクローラーが取得した初期HTMLのメイン本文が ${params.mainCharCount}文字 と少なく、SPA（クライアント側描画）による読み漏れリスクがあります。`,
+    `観測値: 初期HTMLから抽出したメイン本文は ${params.mainCharCount}文字 です。まず表示後の本文と比較してください。`,
     '',
-    '## 実施してほしい対応',
+    '## 重要な本文がJavaScriptに依存すると確認できた場合の対応候補',
     ...frameworkInstructions[params.framework],
     '',
     '## 完了条件（確認方法）',
@@ -263,23 +266,21 @@ function escapeHtmlText(value: string): string {
 }
 
 export function generateMetaTagsSnippet(config: MetaTagGeneratorConfig): string {
-  const title = config.title.trim() || 'ページタイトル | サイト名';
-  const description =
-    config.description.trim() || 'このページの要点を60〜120文字程度で分かりやすくまとめた紹介文です。';
-  const canonicalUrl = config.canonicalUrl.trim() || 'https://example.com/';
+  const title = config.title.trim();
+  const description = config.description.trim();
+  const canonicalUrl = config.canonicalUrl.trim();
   const ogImageUrl = config.ogImageUrl.trim();
   const siteName = config.siteName.trim();
-  const card = config.twitterCard || 'summary_large_image';
-
-  const lines: string[] = [
-    `<title>${escapeHtmlText(title)}</title>`,
-    `<meta name="description" content="${escapeHtmlAttr(description)}" />`,
-    `<link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />`,
-    `<meta property="og:type" content="website" />`,
-    `<meta property="og:url" content="${escapeHtmlAttr(canonicalUrl)}" />`,
-    `<meta property="og:title" content="${escapeHtmlAttr(title)}" />`,
-    `<meta property="og:description" content="${escapeHtmlAttr(description)}" />`,
-  ];
+  const card = config.twitterCard;
+  if (![title, description, canonicalUrl, ogImageUrl, siteName].some(Boolean)) return '';
+  const lines: string[] = [];
+  if (title) lines.push(`<title>${escapeHtmlText(title)}</title>`, `<meta property="og:title" content="${escapeHtmlAttr(title)}" />`);
+  if (description) lines.push(`<meta name="description" content="${escapeHtmlAttr(description)}" />`,
+    `<meta property="og:description" content="${escapeHtmlAttr(description)}" />`);
+  if (canonicalUrl) lines.push(`<link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />`);
+  const ogUrl = config.ogUrl?.trim() ?? canonicalUrl;
+  if (ogUrl) lines.push(`<meta property="og:url" content="${escapeHtmlAttr(ogUrl)}" />`);
+  lines.push(`<meta property="og:type" content="${escapeHtmlAttr(config.ogType || 'website')}" />`);
 
   if (siteName) {
     lines.push(`<meta property="og:site_name" content="${escapeHtmlAttr(siteName)}" />`);
@@ -288,11 +289,9 @@ export function generateMetaTagsSnippet(config: MetaTagGeneratorConfig): string 
     lines.push(`<meta property="og:image" content="${escapeHtmlAttr(ogImageUrl)}" />`);
   }
 
-  lines.push(
-    `<meta name="twitter:card" content="${escapeHtmlAttr(card)}" />`,
-    `<meta name="twitter:title" content="${escapeHtmlAttr(title)}" />`,
-    `<meta name="twitter:description" content="${escapeHtmlAttr(description)}" />`
-  );
+  lines.push(`<meta name="twitter:card" content="${escapeHtmlAttr(card)}" />`);
+  if (title) lines.push(`<meta name="twitter:title" content="${escapeHtmlAttr(title)}" />`);
+  if (description) lines.push(`<meta name="twitter:description" content="${escapeHtmlAttr(description)}" />`);
   if (ogImageUrl) {
     lines.push(`<meta name="twitter:image" content="${escapeHtmlAttr(ogImageUrl)}" />`);
   }
@@ -301,138 +300,69 @@ export function generateMetaTagsSnippet(config: MetaTagGeneratorConfig): string 
 }
 
 export function generateLlmsTxt(config: LlmsGeneratorConfig): string {
-  const siteName = config.siteName.trim() || 'サイト名';
-  const summary =
-    config.siteSummary.trim() || 'サイトの簡潔な説明文をここに記載します。';
-  const origin = config.siteOrigin.trim().replace(/\/$/, '') || 'https://example.com';
-
-  const lines: string[] = [
-    `# ${siteName}`,
-    '',
-    `> ${summary}`,
-    '',
-    '## 主要ページ',
-    '',
-  ];
-
-  const validPages = config.pages.filter((p) => p.title.trim() || p.url.trim());
-  if (validPages.length === 0) {
-    lines.push(`- [トップページ](${origin}/): サイト全体の概要と最新情報`);
-  } else {
-    for (const page of validPages) {
-      const title = page.title.trim() || 'ページタイトル';
-      const rawUrl = page.url.trim() || '/';
-      const resolvedUrl = /^https?:\/\//i.test(rawUrl)
-        ? rawUrl
-        : `${origin}${rawUrl.startsWith('/') ? '' : '/'}${rawUrl}`;
-      const desc = page.description.trim();
-      lines.push(
-        desc ? `- [${title}](${resolvedUrl}): ${desc}` : `- [${title}](${resolvedUrl})`
-      );
+  const siteName = config.siteName.trim();
+  if (!siteName) return '';
+  const lines = ['# ' + siteName, ''];
+  if (config.siteSummary.trim()) lines.push('> ' + config.siteSummary.trim(), '');
+  const pages = config.pages.filter(p => p.title.trim() && p.url.trim());
+  if (pages.length) lines.push('## 主要ページ', '');
+  for (const page of pages) {
+    let url = page.url.trim();
+    if (config.siteOrigin.trim()) {
+      try { url = new URL(url, config.siteOrigin).href; } catch { continue; }
     }
+    lines.push('- [' + page.title.trim() + '](' + url + ')' + (page.description.trim() ? ': ' + page.description.trim() : ''));
   }
-
   return lines.join('\n') + '\n';
 }
 
 export function generateJsonLdSnippet(config: JsonLdGeneratorConfig): string {
-  const origin = config.siteUrl.trim() || 'https://example.com/';
-  const siteName = config.siteName.trim() || 'サイト名';
+  const url = config.siteUrl.trim();
+  const siteName = config.siteName.trim();
   let payload: Record<string, unknown>;
-
-  if (config.template === 'Organization') {
-    payload = {
-      '@context': 'https://schema.org',
-      '@type': 'Organization',
-      name: siteName,
-      url: origin,
-      ...(config.logoUrl.trim() ? { logo: config.logoUrl.trim() } : {}),
-    };
-  } else if (config.template === 'Article') {
-    payload = {
-      '@context': 'https://schema.org',
-      '@type': 'Article',
-      headline: config.articleHeadline.trim() || '記事タイトル',
-      description: config.articleDescription.trim() || '記事の要約文',
-      ...(config.articleImageUrl.trim() ? { image: [config.articleImageUrl.trim()] } : {}),
-      author: {
-        '@type': 'Person',
-        name: config.authorName.trim() || '著者名',
-      },
-      publisher: {
-        '@type': 'Organization',
-        name: siteName,
-      },
-      datePublished: config.datePublished || '2026-01-01',
-      dateModified: config.dateModified || config.datePublished || '2026-01-01',
-      mainEntityOfPage: origin,
-    };
-  } else if (config.template === 'Product') {
-    const numericPrice = config.productPrice.replace(/[^\d.]/g, '') || '0';
-    payload = {
-      '@context': 'https://schema.org',
-      '@type': 'Product',
-      name: config.productName.trim() || '商品名',
-      description: config.productDescription.trim() || '商品の特徴や仕様の説明文',
-      ...(config.productImageUrl.trim() ? { image: [config.productImageUrl.trim()] } : {}),
-      brand: {
-        '@type': 'Brand',
-        name: siteName,
-      },
-      offers: {
-        '@type': 'Offer',
-        url: origin,
-        priceCurrency: config.productCurrency.trim() || 'JPY',
-        price: numericPrice,
-        availability: `https://schema.org/${config.productAvailability || 'InStock'}`,
-      },
-    };
-  } else if (config.template === 'BreadcrumbList') {
-    const validCrumbs = config.breadcrumbs.filter((b) => b.name.trim() && b.url.trim());
-    const crumbs =
-      validCrumbs.length > 0
-        ? validCrumbs
-        : [
-            { name: 'ホーム', url: 'https://example.com/' },
-            { name: 'カテゴリ', url: 'https://example.com/category/' },
-          ];
-    payload = {
-      '@context': 'https://schema.org',
-      '@type': 'BreadcrumbList',
-      itemListElement: crumbs.map((crumb, index) => ({
-        '@type': 'ListItem',
-        position: index + 1,
-        name: crumb.name.trim(),
-        item: crumb.url.trim(),
-      })),
-    };
-  } else {
-    const validFaqs = config.faqs.filter((f) => f.question.trim() && f.answer.trim());
-    payload = {
-      '@context': 'https://schema.org',
-      '@type': 'FAQPage',
-      mainEntity:
-        validFaqs.length > 0
-          ? validFaqs.map((faq) => ({
-              '@type': 'Question',
-              name: faq.question.trim(),
-              acceptedAnswer: {
-                '@type': 'Answer',
-                text: faq.answer.trim(),
-              },
-            }))
-          : [
-              {
-                '@type': 'Question',
-                name: 'よくある質問をここに入力します',
-                acceptedAnswer: {
-                  '@type': 'Answer',
-                  text: '簡潔で正確な回答文をここに入力します。',
-                },
-              },
-            ],
-    };
+  const named = (type: string, name: string) => ({ '@type': type, name });
+  switch (config.template) {
+    case 'Organization':
+      if (!siteName) return '';
+      payload = { ...named('Organization', siteName), url: url || undefined, logo: config.logoUrl.trim() || undefined };
+      break;
+    case 'Article':
+      if (!config.articleHeadline.trim()) return '';
+      payload = { '@type': 'Article', headline: config.articleHeadline.trim(),
+        description: config.articleDescription.trim() || undefined,
+        image: config.articleImageUrl.trim() ? [config.articleImageUrl.trim()] : undefined,
+        author: config.authorName.trim() ? named('Person', config.authorName.trim()) : undefined,
+        publisher: siteName ? named('Organization', siteName) : undefined,
+        datePublished: config.datePublished || undefined, dateModified: config.dateModified || undefined,
+        mainEntityOfPage: url || undefined };
+      break;
+    case 'Product': {
+      if (!config.productName.trim()) return '';
+      const price = config.productPrice.trim();
+      const currency = config.productCurrency.trim().toUpperCase();
+      if (price && (!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(price) || !/^[A-Z]{3}$/.test(currency))) return '';
+      payload = { ...named('Product', config.productName.trim()), description: config.productDescription.trim() || undefined,
+        image: config.productImageUrl.trim() ? [config.productImageUrl.trim()] : undefined,
+        offers: price ? { '@type': 'Offer', url: url || undefined, price: price.replace(/,/g, ''), priceCurrency: currency,
+          availability: config.productAvailability ? 'https://schema.org/' + config.productAvailability : undefined } : undefined };
+      break;
+    }
+    case 'BreadcrumbList': {
+      const crumbs = config.breadcrumbs.filter(b => b.name.trim() && b.url.trim());
+      if (!crumbs.length) return '';
+      payload = { '@type': 'BreadcrumbList', itemListElement: crumbs.map((b, i) => ({
+        '@type': 'ListItem', position: i + 1, name: b.name.trim(), item: b.url.trim() })) };
+      break;
+    }
+    case 'FAQPage': {
+      const faqs = config.faqs.filter(f => f.question.trim() && f.answer.trim());
+      if (!faqs.length) return '';
+      payload = { '@type': 'FAQPage', mainEntity: faqs.map(f => ({
+        '@type': 'Question', name: f.question.trim(), acceptedAnswer: { '@type': 'Answer', text: f.answer.trim() } })) };
+      break;
+    }
   }
+  payload = { '@context': 'https://schema.org', ...payload };
 
   // Escape </script> defensively so generated HTML snippet is always safe to embed
   const safeJson = JSON.stringify(payload, null, 2).replace(/<\//g, '<\\/');
@@ -463,51 +393,54 @@ export function generateInspectionMarkdown(report: InspectionReport): string {
     '',
     `> **要約**: ${summary.headline} — ${summary.detail}`,
     '',
-    `- **対象URL**: ${report.finalUrl}`,
+    `- **対象URL**: ${reportTargetLabel(report)}`,
     `- **診断日時**: ${new Date(report.inspectedAt).toLocaleString('ja-JP')}`,
     report.isManual
       ? `- **解析方式**: 貼り付けたコードをCrawlLensサーバーで解析`
       : `- **HTTPステータス**: ${report.httpStatus}（応答時間 ${report.responseTimeMs}ms / リダイレクト ${report.redirectCount}回）`,
   ];
 
+  if (!isCurrentReport(report)) return lines.join('\n');
   if (report.htmlUnavailable || report.wafBlocked) {
     lines.push(`- **HTML解析**: 取得制限または非HTML応答のため未計測`);
   } else {
     lines.push(
-      `- **必須の基本項目**: ${report.seoSummary.criticalPass} / ${report.seoSummary.criticalTotal} クリア（要確認・要対応 ${report.seoSummary.criticalIssues}件）`,
-      `- **推奨・加点項目**: ${report.seoSummary.recommendedPass} / ${report.seoSummary.recommendedTotal} クリア（ヒント ${report.seoSummary.recommendedHints}件）`,
+      `- **基本項目**: ${report.seoSummary.criticalPass} / ${report.seoSummary.criticalTotal} 件確認（要確認・要対応 ${report.seoSummary.criticalIssues}件）`,
+      `- **補助項目**: ${report.seoSummary.recommendedPass} / ${report.seoSummary.recommendedTotal} クリア（ヒント ${report.seoSummary.recommendedHints}件）`,
       `- **構造化データ（JSON-LD）**: ${report.jsonLd.validCount}件（${report.jsonLd.detectedTypes.join(', ') || '未検出'}）`,
       `- **初期HTMLメイン本文**: ${mainChars.toLocaleString('ja-JP')}文字（ページ全体 ${report.rawText.visibleCharCount.toLocaleString('ja-JP')}文字）`
     );
   }
 
   lines.push(
-    `- **従来検索ボット許可**: ${formatBotCount(report.robots.summary.searchAllowed, report.robots.summary.searchTotal)}`,
-    `- **AI検索・引用ボット許可**: ${formatBotCount(report.robots.summary.aiSearchAllowed, report.robots.summary.aiSearchTotal)}`,
-    `- **ユーザー操作時取得ボット許可**: ${formatBotCount(report.robots.summary.aiUserAllowed, report.robots.summary.aiUserTotal)}`,
-    `- **AI学習ボット拒否**: ${formatBotCount(report.robots.summary.aiTrainingBlocked, report.robots.summary.aiTrainingTotal)}`,
-    `- **llms.txt（任意規格）**: ${report.isManual ? (report.llmsTxt.found ? '入力あり' : '未入力') : report.llmsTxt.found ? '設置済' : '未設置'}`,
+    `- **従来検索ボットの設定上の許可**: ${formatBotCount(report.robots.summary.searchAllowed, report.robots.summary.searchTotal)}`,
+    `- **AI検索・引用ボットの設定上の許可**: ${formatBotCount(report.robots.summary.aiSearchAllowed, report.robots.summary.aiSearchTotal)}`,
+    `- **ユーザー操作時取得ボットの設定上の許可**: ${formatBotCount(report.robots.summary.aiUserAllowed, report.robots.summary.aiUserTotal)}`,
+    `- **学習・データ利用の拒否指定**: ${formatBotCount(report.robots.summary.aiTrainingBlocked, report.robots.summary.aiTrainingTotal)}`,
+    `- **llms.txt（任意規格）**: ${llmsLabel(report.llmsTxt, report.isManual)}`,
+    '',
+    '- **サイトマップ**: ' + sitemapLabel(report.sitemap, report.isManual),
     '',
     '## 1. AIクローラー・検索ボット設定（robots.txt）',
     '',
-    '| ボット名 | User-Agent | 役割 | 判定 | 該当ルール |',
-    '| :--- | :--- | :--- | :--- | :--- |'
+    '| ボット名 | User-Agent | 役割 | robots.txt 上の指定 | 該当ルール | 設定の対象 |',
+    '| :--- | :--- | :--- | :--- | :--- | :--- |'
   );
 
   for (const bot of report.robots.bots) {
     lines.push(
-      `| ${escapePipe(bot.name)} | \`${escapePipe(bot.userAgent)}\` | ${escapePipe(bot.roleLabel)} | ${botStatusLabel(bot.status)} | ${escapePipe(bot.matchedRule ?? bot.note)} |`
+      `| ${escapePipe(bot.name)} | \`${escapePipe(bot.userAgent)}\` | ${escapePipe(bot.roleLabel)} | ${botStatusLabel(bot.status)} | ${escapePipe(bot.matchedRule ?? bot.note)} | ${escapePipe(botPolicyNote(bot.userAgent))} |`
     );
   }
 
   if (!report.htmlUnavailable && !report.wafBlocked) {
-    lines.push('', '## 2. 必須の基本チェック（5項目）', '');
+    lines.push('', '## 2. 基本チェック（5項目）', '');
     for (const item of report.seoChecks.filter((c) => c.priority === 'critical')) {
       lines.push(`- **[${seoStatusLabel(item.status)}] ${item.label}**: ${item.observed}`);
       lines.push(`  - ${item.guidance}`);
     }
 
-    lines.push('', '## 3. 推奨・加点チェック（5項目）', '');
+    lines.push('', '## 3. 補助チェック（5項目）', '');
     for (const item of report.seoChecks.filter((c) => c.priority === 'recommended')) {
       lines.push(`- **[${seoStatusLabel(item.status)}] ${item.label}**: ${item.observed}`);
       lines.push(`  - ${item.guidance}`);
@@ -539,6 +472,11 @@ export function compareReports(
   const improvedSeo: ReportSeoDiff[] = [];
   const regressedSeo: ReportSeoDiff[] = [];
 
+  if ((current.isManual && !current.inputUrl) || previous.finalUrl !== current.finalUrl || Boolean(previous.isManual) !== Boolean(current.isManual) ||
+      !isCurrentReport(previous) || !isCurrentReport(current)) {
+    return { previousInspectedAt: previous.inspectedAt, hasChanges: false, improvedSeo, regressedSeo,
+      botChanges: [], llmsChange: null, jsonLdDelta: 0, rawTextCharDelta: null };
+  }
   const prevUnavailable = Boolean(previous.htmlUnavailable || previous.wafBlocked);
   const currUnavailable = Boolean(current.htmlUnavailable || current.wafBlocked);
 
@@ -546,7 +484,7 @@ export function compareReports(
     const prevMap = new Map(previous.seoChecks.map((c) => [c.id, c]));
     for (const currCheck of current.seoChecks) {
       const prevCheck = prevMap.get(currCheck.id);
-      if (!prevCheck || prevCheck.status === currCheck.status) continue;
+      if (!prevCheck || prevCheck.status === currCheck.status || prevCheck.status === 'info' || currCheck.status === 'info') continue;
       if (severityRank(currCheck.status) > severityRank(prevCheck.status)) {
         improvedSeo.push({
           id: currCheck.id,
@@ -584,8 +522,10 @@ export function compareReports(
   }
 
   let llmsChange: 'added' | 'removed' | null = null;
-  if (!previous.llmsTxt.found && current.llmsTxt.found) llmsChange = 'added';
-  if (previous.llmsTxt.found && !current.llmsTxt.found) llmsChange = 'removed';
+  const oldState = assetState(previous.llmsTxt, previous.isManual);
+  const newState = assetState(current.llmsTxt, current.isManual);
+  if (oldState === 'missing' && newState === 'found') llmsChange = 'added';
+  if (oldState === 'found' && newState === 'missing') llmsChange = 'removed';
 
   const jsonLdDelta =
     !prevUnavailable && !currUnavailable
@@ -633,12 +573,13 @@ export function generateHandoffMemo(report: InspectionReport): string {
 
   const lines: string[] = [
     `【SEO・AI検索クローラー設定の確認依頼】`,
-    `対象URL：${report.finalUrl}`,
+    `対象URL：${reportTargetLabel(report)}`,
     `確認日時：${new Date(report.inspectedAt).toLocaleString('ja-JP')}`,
     `概要：${summary.headline}`,
     '',
   ];
 
+  if (!isCurrentReport(report)) return [...lines, historicalNote].join('\n');
   if (blockedSearch.length > 0 || criticalIssues.length > 0 || report.robots.summary.searchAllowed === null) {
     lines.push('■ 優先して確認・相談したい項目');
     if (report.robots.summary.searchAllowed === null) {
@@ -665,7 +606,7 @@ export function generateHandoffMemo(report: InspectionReport): string {
   } else {
     lines.push(
       '■ 優先確認項目',
-      '- 致命的な設定不備やAI検索ボットの誤ブロックは見つかりませんでした。',
+      '- 確認できた基本項目と検索巡回の指定に、優先して見直す項目はありません。',
       ''
     );
   }
@@ -678,6 +619,7 @@ export function generateHandoffMemo(report: InspectionReport): string {
     lines.push('');
   }
 
+  lines.push('llms.txt：' + llmsLabel(report.llmsTxt, report.isManual), 'サイトマップ：' + sitemapLabel(report.sitemap, report.isManual), '');
   lines.push(
     report.isManual
       ? '貼り付けたコードを解析した結果です。対象サイトの配信状況は計測していません。'
@@ -691,7 +633,8 @@ export const SAMPLE_REPORTS: Record<'healthy' | 'blocked-spa', InspectionReport>
   healthy: {
     id: 'demo-healthy',
     isDemo: true,
-    demoLabel: 'サンプル結果：理想的な設定例（学習拒否 × AI検索許可）',
+    analysisVersion: ANALYSIS_VERSION,
+    demoLabel: 'サンプル結果：設定例（学習拒否 × AI検索許可）',
     inspectedAt: '2026-11-28T12:00:00.000Z',
     inputUrl: 'https://docs.example-studio.jp/guide/web-architecture',
     finalUrl: 'https://docs.example-studio.jp/guide/web-architecture',
@@ -715,6 +658,8 @@ export const SAMPLE_REPORTS: Record<'healthy' | 'blocked-spa', InspectionReport>
       xRobotsTag: null,
       htmlLang: 'ja',
       viewport: 'width=device-width, initial-scale=1.0',
+      ogType: 'article',
+      ogUrl: 'https://docs.example-studio.jp/guide/web-architecture',
       ogTitle: 'Web技術ガイド：検索エンジンとAIクローラーへの適切な公開設計',
       ogDescription: 'robots.txtでのAI学習拒否とAI検索許可の使い分けを仕様ベースで解説。',
       ogImage: 'https://docs.example-studio.jp/og/web-architecture.png',
@@ -732,16 +677,16 @@ export const SAMPLE_REPORTS: Record<'healthy' | 'blocked-spa', InspectionReport>
       imageMissingAlt: 0,
     },
     seoChecks: [
-      { id: 'https', priority: 'critical', category: 'index', label: 'HTTPS暗号化通信', status: 'pass', observed: 'HTTPSで配信中', guidance: '常時SSL化されています。' },
-      { id: 'indexability', priority: 'critical', category: 'index', label: 'インデックス許可（noindex未設定）', status: 'pass', observed: '制限なし（index, follow）', guidance: 'ページ単位のインデックス拒否設定は見つかりませんでした。' },
-      { id: 'title', priority: 'critical', category: 'meta', label: 'titleタグの設定と長さ', status: 'pass', observed: '45文字「Web技術ガイド：検索エンジンとAIクローラーへの適切な公開設計 | Example Studio」', guidance: '適切な長さで設定されています。' },
+      { id: 'https', priority: 'critical', category: 'index', label: 'HTTPS暗号化通信', status: 'pass', observed: 'HTTPSで配信中', guidance: 'この例では最終URLにHTTPSで到達しています。' },
+      { id: 'indexability', priority: 'critical', category: 'index', label: '検索登録への制限', status: 'pass', observed: '制限なし（index, follow）', guidance: 'ページ単位のインデックス拒否設定は見つかりませんでした。' },
+      { id: 'title', priority: 'critical', category: 'meta', label: 'titleタグの設定と長さ', status: 'pass', observed: '45文字「Web技術ガイド：検索エンジンとAIクローラーへの適切な公開設計 | Example Studio」', guidance: 'CrawlLensの編集目安に収まっています。' },
       { id: 'h1', priority: 'critical', category: 'structure', label: 'H1見出し構造', status: 'pass', observed: 'H1が1個（H1〜H3計5個）', guidance: '主見出しH1が1つに整理されています。' },
-      { id: 'no-js-text', priority: 'critical', category: 'structure', label: 'JavaScriptなしでの本文読み取り（AIボット耐性）', status: 'pass', observed: '初期HTML本文 3,420文字（テキスト比率 34.2%）', guidance: 'JavaScriptを実行しないクローラーでも初期HTMLから本文テキストを読み取れる状態です。' },
-      { id: 'description', priority: 'recommended', category: 'meta', label: 'meta descriptionの設定', status: 'pass', observed: '76文字', guidance: '読みやすい長さで設定されています。' },
+      { id: 'no-js-text', priority: 'critical', category: 'structure', label: '初期HTMLのメイン本文', status: 'pass', observed: '初期HTMLのメイン本文 3,180文字（テキスト比率 34.2%）', guidance: 'JavaScriptを実行しないクローラーでも初期HTMLから本文テキストを読み取れる状態です。' },
+      { id: 'description', priority: 'recommended', category: 'meta', label: 'meta descriptionの設定', status: 'pass', observed: '76文字', guidance: 'CrawlLensの編集目安に収まっています。' },
       { id: 'canonical', priority: 'recommended', category: 'index', label: 'canonical（正規URL）宣言', status: 'pass', observed: 'https://docs.example-studio.jp/guide/web-architecture', guidance: '正規URLが明示されており、URL重複の誤認を防げます。' },
       { id: 'lang-viewport', priority: 'recommended', category: 'structure', label: '言語宣言（lang）とモバイル対応（viewport）', status: 'pass', observed: 'lang="ja" / viewport: あり', guidance: '言語指定とモバイルビューポートが適切に設定されています。' },
-      { id: 'ogp', priority: 'recommended', category: 'social', label: 'OGP・SNS共有メタデータ', status: 'pass', observed: 'og:title=有 / og:description=有 / og:image=有', guidance: 'X・LINE・Slack等でリンク共有した際にカード表示される基本タグが揃っています。' },
-      { id: 'structured-data', priority: 'recommended', category: 'structure', label: '構造化データ（JSON-LD / Schema.org）', status: 'pass', observed: '2件検出（Article, FAQPage）', guidance: '有効なJSON-LDが設置されています。' },
+      { id: 'ogp', priority: 'recommended', category: 'social', label: 'OGP・SNS共有メタデータ', status: 'pass', observed: 'og:title・type・image・urlを検出', guidance: 'X・LINE・Slack等でリンク共有した際にカード表示される基本タグが揃っています。' },
+      { id: 'structured-data', priority: 'recommended', category: 'structure', label: '構造化データ（JSON-LD / Schema.org）', status: 'pass', observed: '2件検出（Article, FAQPage）', guidance: 'JSONの構文とSchema.orgの型を確認しました。' },
     ],
     seoSummary: {
       pass: 10,
@@ -774,7 +719,7 @@ export const SAMPLE_REPORTS: Record<'healthy' | 'blocked-spa', InspectionReport>
         { userAgent: 'Perplexity-User', name: 'Perplexity ユーザー取得', provider: 'Perplexity', role: 'ai-user', roleLabel: 'ユーザー操作時取得', status: 'allowed', matchedAgent: 'Perplexity-User', matchedRule: 'Allow: /', note: 'Perplexity-User のルール（Allow: /）により許可' },
         { userAgent: 'GPTBot', name: 'OpenAI モデル学習', provider: 'OpenAI', role: 'ai-training', roleLabel: 'AI学習・生成AI利用', status: 'blocked', matchedAgent: 'GPTBot', matchedRule: 'Disallow: /', note: 'GPTBot のルール（Disallow: /）により巡回拒否' },
         { userAgent: 'ClaudeBot', name: 'Anthropic モデル学習', provider: 'Anthropic', role: 'ai-training', roleLabel: 'AI学習・生成AI利用', status: 'blocked', matchedAgent: 'ClaudeBot', matchedRule: 'Disallow: /', note: 'ClaudeBot のルール（Disallow: /）により巡回拒否' },
-        { userAgent: 'Google-Extended', name: 'Gemini / Vertex 利用管理', provider: 'Google', role: 'ai-training', roleLabel: 'AI学習・生成AI利用', status: 'blocked', matchedAgent: 'Google-Extended', matchedRule: 'Disallow: /', note: 'Google-Extended のルール（Disallow: /）により巡回拒否' },
+        { userAgent: 'Google-Extended', name: 'Google 生成AI製品の利用管理', provider: 'Google', role: 'ai-training', roleLabel: 'AI学習・生成AI利用', status: 'blocked', matchedAgent: 'Google-Extended', matchedRule: 'Disallow: /', note: 'Google-Extended のルール（Disallow: /）により巡回拒否' },
         { userAgent: 'CCBot', name: 'Common Crawl', provider: 'Common Crawl', role: 'ai-training', roleLabel: 'AI学習・生成AI利用', status: 'blocked', matchedAgent: 'CCBot', matchedRule: 'Disallow: /', note: 'CCBot のルール（Disallow: /）により巡回拒否' },
         { userAgent: 'Applebot-Extended', name: 'Apple AI 学習管理', provider: 'Apple', role: 'ai-training', roleLabel: 'AI学習・生成AI利用', status: 'blocked', matchedAgent: 'Applebot-Extended', matchedRule: 'Disallow: /', note: 'Applebot-Extended のルール（Disallow: /）により巡回拒否' },
       ],
@@ -793,6 +738,8 @@ export const SAMPLE_REPORTS: Record<'healthy' | 'blocked-spa', InspectionReport>
     llmsTxt: {
       url: 'https://docs.example-studio.jp/llms.txt',
       found: true,
+      state: 'found',
+      fullTxtState: 'found',
       httpStatus: 200,
       isLikelyHtmlFallback: false,
       fullTxtFound: true,
@@ -810,6 +757,7 @@ export const SAMPLE_REPORTS: Record<'healthy' | 'blocked-spa', InspectionReport>
       httpStatus: 200,
       isXml: true,
       urlEntryCount: 48,
+      sitemapEntryCount: 0,
       source: 'robots.txt',
     },
     rawText: {
@@ -854,6 +802,7 @@ export const SAMPLE_REPORTS: Record<'healthy' | 'blocked-spa', InspectionReport>
   'blocked-spa': {
     id: 'demo-blocked-spa',
     isDemo: true,
+    analysisVersion: ANALYSIS_VERSION,
     demoLabel: 'サンプル結果：よくある課題例（AI検索誤ブロック＋JS依存SPA）',
     inspectedAt: '2026-11-28T12:00:00.000Z',
     inputUrl: 'https://shop-demo.example.jp/products/desk',
@@ -888,21 +837,21 @@ export const SAMPLE_REPORTS: Record<'healthy' | 'blocked-spa', InspectionReport>
       imageMissingAlt: 0,
     },
     seoChecks: [
-      { id: 'https', priority: 'critical', category: 'index', label: 'HTTPS暗号化通信', status: 'pass', observed: 'HTTPSで配信中', guidance: '常時SSL化されています。' },
-      { id: 'indexability', priority: 'critical', category: 'index', label: 'インデックス許可（noindex未設定）', status: 'pass', observed: 'noindex指定なし（インデックス許可）', guidance: 'ページ単位のインデックス拒否設定は見つかりませんでした。' },
+      { id: 'https', priority: 'critical', category: 'index', label: 'HTTPS暗号化通信', status: 'pass', observed: 'HTTPSで配信中', guidance: 'この例では最終URLにHTTPSで到達しています。' },
+      { id: 'indexability', priority: 'critical', category: 'index', label: '検索登録への制限', status: 'pass', observed: 'noindex指定なし（インデックス許可）', guidance: 'ページ単位のインデックス拒否設定は見つかりませんでした。' },
       { id: 'title', priority: 'critical', category: 'meta', label: 'titleタグの設定と長さ', status: 'warn', observed: '9文字「Shop Demo」', guidance: 'やや短めです。ページ内容が具体的に伝わる語句を含めると親切です。' },
-      { id: 'h1', priority: 'critical', category: 'structure', label: 'H1見出し構造', status: 'fail', observed: 'H1なし', guidance: 'ページの主題を表す<h1>見出しがありません。検索ボットやAIの主題把握のため設置をおすすめします。' },
-      { id: 'no-js-text', priority: 'critical', category: 'structure', label: 'JavaScriptなしでの本文読み取り（AIボット耐性）', status: 'fail', observed: 'メイン本文 0文字（ページ全体 32文字・比率 1.1%）', guidance: '素のHTMLに含まれる本文テキストが極端に少なく、JavaScript実行後に描画されるSPA構造の可能性があります。JSを実行しないAI検索ボットには本文がほとんど読まれない場合があります。' },
+      { id: 'h1', priority: 'critical', category: 'structure', label: 'H1見出し構造', status: 'warn', observed: '名前のあるH1なし', guidance: 'ページの主題を表す<h1>見出しがありません。検索ボットやAIの主題把握のため設置をおすすめします。' },
+      { id: 'no-js-text', priority: 'critical', category: 'structure', label: '初期HTMLのメイン本文', status: 'fail', observed: 'メイン本文 0文字（ページ全体 32文字・比率 1.1%）', guidance: '素のHTMLに含まれる本文テキストが極端に少なく、JavaScript実行後に描画されるSPA構造の可能性があります。JSを実行しないAI検索ボットには本文がほとんど読まれない場合があります。' },
       { id: 'description', priority: 'recommended', category: 'meta', label: 'meta descriptionの設定', status: 'warn', observed: '未設定', guidance: '必須ではありませんが、要約文を設定すると検索結果や引用時の文脈把握に役立ちます。' },
       { id: 'canonical', priority: 'recommended', category: 'index', label: 'canonical（正規URL）宣言', status: 'warn', observed: '未設定', guidance: 'パラメータ付きURL等での重複評価を防ぐため、<link rel="canonical">の設定が推奨されます。' },
       { id: 'lang-viewport', priority: 'recommended', category: 'structure', label: '言語宣言（lang）とモバイル対応（viewport）', status: 'warn', observed: 'lang="未設定" / viewport: あり', guidance: '<html lang="ja"> と <meta name="viewport"> を揃えるとモバイル表示と言語判定が安定します。' },
-      { id: 'ogp', priority: 'recommended', category: 'social', label: 'OGP・SNS共有メタデータ', status: 'warn', observed: 'og:title=無 / og:description=無 / og:image=無', guidance: 'og:title / og:description / og:image を揃えるとSNS・チャット共有時の視認性が高まります。' },
+      { id: 'ogp', priority: 'recommended', category: 'social', label: 'OGP・SNS共有メタデータ', status: 'warn', observed: 'og:title・type・image・urlを確認できず', guidance: 'og:title / og:type / og:image / og:url を揃えるとSNS・チャット共有時の視認性が高まります。' },
       { id: 'structured-data', priority: 'recommended', category: 'structure', label: '構造化データ（JSON-LD / Schema.org）', status: 'warn', observed: '未検出', guidance: '必須ではありませんが、Organization / Article / FAQPage 等のJSON-LDがあるとロボットが著者や更新日を正確に解釈しやすくなります。' },
     ],
     seoSummary: {
       pass: 2,
-      warn: 6,
-      fail: 2,
+      warn: 7,
+      fail: 1,
       total: 10,
       criticalPass: 2,
       criticalIssues: 3,
@@ -930,7 +879,7 @@ export const SAMPLE_REPORTS: Record<'healthy' | 'blocked-spa', InspectionReport>
         { userAgent: 'Perplexity-User', name: 'Perplexity ユーザー取得', provider: 'Perplexity', role: 'ai-user', roleLabel: 'ユーザー操作時取得', status: 'allowed', matchedAgent: '*', matchedRule: 'Allow: /', note: '* のルール（Allow: /）により許可' },
         { userAgent: 'GPTBot', name: 'OpenAI モデル学習', provider: 'OpenAI', role: 'ai-training', roleLabel: 'AI学習・生成AI利用', status: 'blocked', matchedAgent: 'GPTBot', matchedRule: 'Disallow: /', note: 'GPTBot のルール（Disallow: /）により巡回拒否' },
         { userAgent: 'ClaudeBot', name: 'Anthropic モデル学習', provider: 'Anthropic', role: 'ai-training', roleLabel: 'AI学習・生成AI利用', status: 'allowed', matchedAgent: '*', matchedRule: 'Allow: /', note: '* のルール（Allow: /）により許可' },
-        { userAgent: 'Google-Extended', name: 'Gemini / Vertex 利用管理', provider: 'Google', role: 'ai-training', roleLabel: 'AI学習・生成AI利用', status: 'allowed', matchedAgent: '*', matchedRule: 'Allow: /', note: '* のルール（Allow: /）により許可' },
+        { userAgent: 'Google-Extended', name: 'Google 生成AI製品の利用管理', provider: 'Google', role: 'ai-training', roleLabel: 'AI学習・生成AI利用', status: 'allowed', matchedAgent: '*', matchedRule: 'Allow: /', note: '* のルール（Allow: /）により許可' },
         { userAgent: 'CCBot', name: 'Common Crawl', provider: 'Common Crawl', role: 'ai-training', roleLabel: 'AI学習・生成AI利用', status: 'allowed', matchedAgent: '*', matchedRule: 'Allow: /', note: '* のルール（Allow: /）により許可' },
         { userAgent: 'Applebot-Extended', name: 'Apple AI 学習管理', provider: 'Apple', role: 'ai-training', roleLabel: 'AI学習・生成AI利用', status: 'allowed', matchedAgent: '*', matchedRule: 'Allow: /', note: '* のルール（Allow: /）により許可' },
       ],
@@ -949,6 +898,8 @@ export const SAMPLE_REPORTS: Record<'healthy' | 'blocked-spa', InspectionReport>
     llmsTxt: {
       url: 'https://shop-demo.example.jp/llms.txt',
       found: false,
+      state: 'invalid',
+      fullTxtState: 'missing',
       httpStatus: 200,
       isLikelyHtmlFallback: true,
       fullTxtFound: false,
@@ -957,7 +908,7 @@ export const SAMPLE_REPORTS: Record<'healthy' | 'blocked-spa', InspectionReport>
       linkCount: 0,
       byteLength: 0,
       rawSnippet: '',
-      note: '/llms.txt にアクセスすると通常のHTMLページ（SPAフォールバック等）が返されました。実質的に未設置です。なお llms.txt は任意の新興規格であり必須ではありません。',
+      note: '/llms.txt にアクセスすると通常のHTMLページ（SPAフォールバック等）が返されました。この応答からMarkdownの内容を確認できません。なお llms.txt は任意の新興規格であり必須ではありません。',
     },
     sitemap: {
       url: 'https://shop-demo.example.jp/sitemap.xml',

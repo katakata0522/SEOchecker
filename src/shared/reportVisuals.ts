@@ -59,18 +59,7 @@ export function buildThresholdMetrics(report: InspectionReport): ThresholdMetric
   const titleMax = 80;
   const titleStatus: CheckSeverity =
     titleLen === 0 ? 'fail' : titleLen >= 10 && titleLen <= 65 ? 'pass' : 'warn';
-  const titleDistanceHint =
-    titleLen === 0
-      ? '未設定です。まずは30〜60文字のタイトルを入れましょう'
-      : titleLen < 10
-        ? `あと${10 - titleLen}文字で合格（目安 30〜60文字）`
-        : titleLen <= 60
-          ? titleLen >= 30
-            ? '緑ゾーン内（検索結果で省略されにくい理想的な長さ）'
-            : '合格範囲内（30〜60文字にすると主題がさらに明確）'
-          : titleLen <= 65
-            ? '合格範囲内（スマホでは後半が少し省略されることがあります）'
-            : `上限目安を${titleLen - 65}文字超過（65文字以下に調整推奨）`;
+  const titleDistanceHint = titleLen ? '検索結果での表示幅は端末や文字によって変わります。' : 'このページの主題を表すタイトルを設定してください。';
 
   const titleMetric: ThresholdMetricModel = {
     id: 'title',
@@ -80,7 +69,7 @@ export function buildThresholdMetrics(report: InspectionReport): ThresholdMetric
     unit: '文字',
     status: titleStatus,
     markerPct: clampPct(titleLen, titleMax),
-    idealRangeLabel: '合格 10〜65文字（推奨 30〜60）',
+    idealRangeLabel: 'CrawlLensの編集目安 10〜65文字',
     distanceHint: titleDistanceHint,
     segments: [
       { tone: 'red', widthPct: 2.5, label: '未設定' },
@@ -100,14 +89,7 @@ export function buildThresholdMetrics(report: InspectionReport): ThresholdMetric
   const descMax = 240;
   const descStatus: CheckSeverity =
     descLen >= 50 && descLen <= 170 ? 'pass' : 'warn';
-  const descDistanceHint =
-    descLen === 0
-      ? '未設定です。60〜160文字で要約を入れると親切です'
-      : descLen < 50
-        ? `あと${50 - descLen}文字で緑ゾーン（目安 60〜160文字）`
-        : descLen <= 170
-          ? '緑ゾーン内（検索結果で読みやすい長さです）'
-          : `上限目安を${descLen - 170}文字超過（160文字前後に整理推奨）`;
+  const descDistanceHint = descLen ? 'Googleは検索語に応じて本文から抜粋することもあります。' : 'このページの要点を示す説明文があるか確認してください。';
 
   const descMetric: ThresholdMetricModel = {
     id: 'description',
@@ -117,7 +99,7 @@ export function buildThresholdMetrics(report: InspectionReport): ThresholdMetric
     unit: '文字',
     status: descStatus,
     markerPct: clampPct(descLen, descMax),
-    idealRangeLabel: '合格 50〜170文字（推奨 60〜160）',
+    idealRangeLabel: 'CrawlLensの編集目安 50〜170文字',
     distanceHint: descDistanceHint,
     segments: [
       { tone: 'amber', widthPct: 20.8, label: '短め・未設定（0〜49）' },
@@ -134,16 +116,8 @@ export function buildThresholdMetrics(report: InspectionReport): ThresholdMetric
 
   // 3. Initial HTML main text length: 0..39 or suspected SPA (fail) | 40..119 (warn) | 120..300+ (pass)
   const textMax = 300;
-  const textStatus: CheckSeverity = report.rawText.suspectedClientOnlySpa
-    ? 'fail'
-    : mainChars >= 120
-      ? 'pass'
-      : 'warn';
-  const textDistanceHint = report.rawText.suspectedClientOnlySpa
-    ? `現在${mainChars.toLocaleString('ja-JP')}文字。あと${Math.max(1, 120 - mainChars)}文字以上を初期HTMLに出すと緑ゾーンです`
-    : mainChars < 120
-      ? `あと${120 - mainChars}文字で緑ゾーン（目安 120文字〜）`
-      : '緑ゾーン内（JSなしのAIボットでも本文を読み取れます）';
+  const textStatus = report.seoChecks.find(check => check.id === 'no-js-text')?.status ?? 'info';
+  const textDistanceHint = '重要な説明が初期HTMLに含まれるか、実際の表示と照合してください。';
 
   const textMetric: ThresholdMetricModel = {
     id: 'main-text',
@@ -153,10 +127,10 @@ export function buildThresholdMetrics(report: InspectionReport): ThresholdMetric
     unit: '文字',
     status: textStatus,
     markerPct: clampPct(mainChars, textMax),
-    idealRangeLabel: '合格 120文字〜',
+    idealRangeLabel: 'CrawlLensの本文量の目安 120文字〜',
     distanceHint: textDistanceHint,
     segments: [
-      { tone: 'red', widthPct: 13.3, label: 'SPA白紙リスク（0〜39）' },
+      { tone: 'amber', widthPct: 13.3, label: '少なめ（0〜39）' },
       { tone: 'amber', widthPct: 26.7, label: '少なめ（40〜119）' },
       { tone: 'emerald', widthPct: 60, label: '十分（120〜）' },
     ],
@@ -259,15 +233,15 @@ export function buildPriorityActions(report: InspectionReport): PriorityActionIt
 
   if (!htmlUnavailable) {
     const indexCheck = findCheck('indexability');
-    if (indexCheck?.status === 'fail') {
+    if (indexCheck?.status === 'fail' || indexCheck?.status === 'warn') {
       candidates.push({
         id: 'seo-indexability',
         score: 99,
-        severity: 'fail',
+        severity: indexCheck.status,
         impact: 'high',
         impactLabel: '影響度：高',
-        title: 'noindex 設定を解除して検索登録を許可する',
-        summary: '公開ページに noindex が入っていると、Google検索にもAI検索にも掲載されません。',
+        title: '検索への掲載方針と対象の指示を確認する',
+        summary: indexCheck.observed + '。' + indexCheck.guidance,
         targetAnchor: '#section-seo',
         actionLabel: '該当項目を見る',
       });
@@ -282,8 +256,8 @@ export function buildPriorityActions(report: InspectionReport): PriorityActionIt
         severity: 'fail',
         impact: 'high',
         impactLabel: '影響度：高',
-        title: `JSなし初期HTMLに本文を出力する（現在 ${mainChars.toLocaleString('ja-JP')}文字）`,
-        summary: 'JavaScriptを実行しないAI検索ボットから本文が白紙に見えています。SSRまたは事前HTML生成への切替が最も効果的です。',
+        title: `初期HTMLと画面の本文を照合する（現在 ${mainChars.toLocaleString('ja-JP')}文字）`,
+        summary: 'ブラウザで表示される本文と比較し、必要な情報が初期HTMLに欠けている場合に配信方法を検討してください。',
         targetAnchor: '#section-raw-text',
         generatorTab: 'spa',
         actionLabel: 'SPA対策プロンプトを開く',
@@ -291,30 +265,30 @@ export function buildPriorityActions(report: InspectionReport): PriorityActionIt
     }
 
     const httpsCheck = findCheck('https');
-    if (httpsCheck?.status === 'fail') {
+    if (httpsCheck?.status === 'warn' || httpsCheck?.status === 'fail') {
       candidates.push({
         id: 'seo-https',
         score: 92,
-        severity: 'fail',
+        severity: httpsCheck.status,
         impact: 'high',
         impactLabel: '影響度：高',
-        title: '常時HTTPS（SSL暗号化）へリダイレクトする',
-        summary: 'http:// のままだとブラウザ警告が出て信頼性・検索評価の両面で不利になります。',
+        title: 'HTTPSでの配信設定を確認する',
+        summary: httpsCheck.guidance,
         targetAnchor: '#section-seo',
         actionLabel: '該当項目を見る',
       });
     }
 
     const h1Check = findCheck('h1');
-    if (h1Check?.status === 'fail') {
+    if (h1Check?.status === 'fail' || h1Check?.status === 'warn') {
       candidates.push({
         id: 'seo-h1',
-        score: 88,
-        severity: 'fail',
+        score: 80,
+        severity: h1Check.status,
         impact: 'high',
         impactLabel: '影響度：高',
-        title: 'ページの主題を示す H1 見出しを1つ設置する',
-        summary: '初期HTML内に <h1> が見つかりませんでした。主題となる見出しを1つ配置すると検索・AIの理解が大きく安定します。',
+        title: 'ページの主題を示す見出しを確認する',
+        summary: h1Check.guidance,
         targetAnchor: '#section-seo',
         actionLabel: '該当項目を見る',
       });
@@ -331,11 +305,8 @@ export function buildPriorityActions(report: InspectionReport): PriorityActionIt
         title:
           titleCheck.status === 'fail'
             ? 'ページ固有の <title> タグを設定する'
-            : `titleタグの長さを30〜60文字に整える（現在 ${report.meta.title.length}文字）`,
-        summary:
-          titleCheck.status === 'fail'
-            ? '検索結果の見出しが空になりクリック率が大きく落ちます。'
-            : 'ページ内容が具体的に伝わる長さへ整えると、検索結果とAI引用のタイトルが正確になります。',
+            : `タイトルがページの内容を表しているか確認する（現在 ${report.meta.title.length}文字）`,
+        summary: titleCheck.guidance,
         targetAnchor: '#section-seo',
         generatorTab: 'meta',
         actionLabel: 'メタタグを作成',
@@ -350,8 +321,8 @@ export function buildPriorityActions(report: InspectionReport): PriorityActionIt
         severity: 'warn',
         impact: 'medium',
         impactLabel: '影響度：中',
-        title: 'canonical（正規URL）を絶対URLで宣言する',
-        summary: 'URLパラメータ違いによる重複評価を防ぎ、代表ページを検索エンジンへ明確に伝えます。',
+        title: '指定した正規URLが意図どおりか確認する',
+        summary: canonicalCheck.guidance,
         targetAnchor: '#section-seo',
         generatorTab: 'meta',
         actionLabel: 'メタタグを作成',
@@ -366,8 +337,8 @@ export function buildPriorityActions(report: InspectionReport): PriorityActionIt
         severity: 'warn',
         impact: 'medium',
         impactLabel: '影響度：中',
-        title: 'meta description（60〜160文字の要約）を整える',
-        summary: '検索結果の抜粋文が分かりやすくなり、ページ内容の要点を正しく伝えられます。',
+        title: '検索者に伝えたいページの要約を確認する',
+        summary: descCheck.guidance,
         targetAnchor: '#section-seo',
         generatorTab: 'meta',
         actionLabel: 'メタタグを作成',
@@ -383,7 +354,7 @@ export function buildPriorityActions(report: InspectionReport): PriorityActionIt
         impact: 'medium',
         impactLabel: '影響度：中',
         title: 'SNS共有用の OGP タグ（og:image 等）を揃える',
-        summary: 'X・LINE・Slackでシェアされた際に画像付きカードで見やすく表示されます。',
+        summary: ogpCheck.guidance,
         targetAnchor: '#section-preview',
         generatorTab: 'meta',
         actionLabel: 'OGPタグを作成',
@@ -401,8 +372,8 @@ export function buildPriorityActions(report: InspectionReport): PriorityActionIt
         title:
           ldCheck.status === 'fail'
             ? 'JSON-LD の構文エラーを修正する'
-            : '構造化データ（JSON-LD）を追加する',
-        summary: '著者・運営元・FAQなどを機械が正確に解釈できるようになります。',
+            : '構造化データの形式と型を確認する',
+        summary: ldCheck.guidance,
         targetAnchor: '#section-structured',
         generatorTab: 'jsonld',
         actionLabel: 'JSON-LDを作成',
@@ -416,7 +387,7 @@ export function buildPriorityActions(report: InspectionReport): PriorityActionIt
         severity: 'warn',
         impact: 'medium',
         impactLabel: '影響度：中',
-        title: `初期HTMLのメイン本文を増やす（現在 ${mainChars}文字）`,
+        title: `初期HTMLに必要な本文があるか確認する（現在 ${mainChars}文字）`,
         summary: '重要な説明が画像内テキストや遅延読み込みになっていないか確認しましょう。',
         targetAnchor: '#section-raw-text',
         actionLabel: '本文イメージを見る',

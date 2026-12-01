@@ -270,6 +270,7 @@ export function ShareReportModal({
               </div>
             )}
 
+            {shareMode === 'snapshot' && <p className="text-xs leading-relaxed text-slate-600">リンクには診断値と、本文・robots.txt・llms.txtの抜粋が含まれます。</p>}
             <div className="flex flex-col gap-2 sm:flex-row">
               <input
                 ref={urlInputRef}

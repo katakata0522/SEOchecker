@@ -1,3 +1,5 @@
+import { isCurrentReport, reportTargetLabel, reportUrl } from './shared/reportVersion';
+import { pageMetadata } from './shared/pageMetadata';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -142,7 +144,7 @@ function toHistoryEntry(report: InspectionReport): HistoryEntry {
     id: report.id,
     inspectedAt: report.inspectedAt,
     finalUrl: report.finalUrl,
-    title: report.meta.title || report.finalUrl,
+    title: report.meta.title || reportTargetLabel(report),
     httpStatus: report.httpStatus,
     wafBlocked: report.wafBlocked,
     htmlUnavailable: report.htmlUnavailable,
@@ -154,7 +156,7 @@ function toHistoryEntry(report: InspectionReport): HistoryEntry {
     aiSearchTotal: report.robots.summary.aiSearchTotal,
     llmsFound: report.llmsTxt.found,
     jsonLdCount: report.jsonLd.validCount,
-    report,
+    report: { ...report, robots: { ...report.robots, sourceText: (report.robots.sourceText?.length ?? 0) > 3000 ? undefined : report.robots.sourceText } },
   };
 }
 
@@ -193,7 +195,7 @@ const SAMPLE_MANUAL_HTML = `<!doctype html>
 <body>
   <main>
     <h1>公開前ステージング検証ページ</h1>
-    <p>このページはWAF保護下や公開前のテスト環境でも、HTMLソースとrobots.txtを貼り付けるだけで13種のボット可否と基礎SEOを事前確認できる検証例です。JavaScriptを実行しないAI検索ボットからも本文がそのまま読み取れる構成になっています。</p>
+    <p>このページはWAF保護下や公開前のテスト環境でも、HTMLソースとrobots.txtを貼り付けるだけで13種のrobots.txt上の指定と基礎SEOを事前確認できる検証例です。JavaScriptを実行しないAI検索ボットからも本文がそのまま読み取れる構成になっています。</p>
   </main>
 </body>
 </html>`;
@@ -205,10 +207,6 @@ const SAMPLE_MANUAL_LLMS = `# Example Studio Docs
 ## 主要ページ
 - [ガイド一覧](https://staging.example.jp/guide): SEOとAIクローラー対応のチェックポイント
 - [よくある質問](https://staging.example.jp/faq): 導入前後の疑問と回答`;
-
-const DEFAULT_PAGE_TITLE = 'CrawlLens — 無料SEO・AI検索クローラー技術チェッカー';
-const DEFAULT_PAGE_DESCRIPTION =
-  'URLを1つ入れるだけで、Google検索・AI検索ボット（13種）の巡回可否、JavaScriptなしの初期HTML本文、基礎SEO（必須5＋推奨5）、構造化データ（JSON-LD）、llms.txtを無料で技術診断できます。';
 
 function readInitialBotSlugFromLocation(): string | null {
   if (typeof window === 'undefined') return null;
@@ -225,7 +223,7 @@ export default function App() {
 
   const [inputMode, setInputMode] = useState<'url' | 'manual'>('url');
   const [urlInput, setUrlInput] = useState('');
-  const [manualTargetUrl, setManualTargetUrl] = useState('https://staging.example.jp/guide');
+  const [manualTargetUrl, setManualTargetUrl] = useState('');
   const [manualRobotsTxt, setManualRobotsTxt] = useState('');
   const [manualHtml, setManualHtml] = useState('');
   const [manualLlmsTxt, setManualLlmsTxt] = useState('');
@@ -370,21 +368,15 @@ export default function App() {
   );
 
   useEffect(() => {
-    const baseUrl = `${window.location.origin}${window.location.pathname}`;
-    const targetUrl = activeBotGuide
-      ? `${baseUrl}?bot=${encodeURIComponent(activeBotGuide.guide.slug)}`
-      : baseUrl;
-    const targetTitle = activeBotGuide
-      ? `${activeBotGuide.definition.userAgent}（${activeBotGuide.definition.name}）とは？解説と設定 | CrawlLens`
-      : DEFAULT_PAGE_TITLE;
-    const targetDesc = activeBotGuide
-      ? `${activeBotGuide.definition.userAgent}（${activeBotGuide.definition.name}）の正体、許可・拒否の影響、robots.txt設定例を初心者向けに分かりやすく解説します。${activeBotGuide.guide.oneLineSummary}`
-      : DEFAULT_PAGE_DESCRIPTION;
-
+    const siteOrigin = document.documentElement.dataset.siteOrigin || window.location.origin;
+    const { url: targetUrl, title: targetTitle, description: targetDesc } =
+      pageMetadata(siteOrigin + window.location.pathname, activeBotGuide?.guide);
     document.title = targetTitle;
-
-    const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
-    if (canonical) canonical.href = targetUrl;
+    document.getElementById('crawllens-app-schema')?.setAttribute('type', activeBotGuide ? 'application/json' : 'application/ld+json');
+    const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]') ?? document.createElement('link');
+    canonical.rel = 'canonical';
+    canonical.href = targetUrl;
+    if (!canonical.isConnected) document.head.appendChild(canonical);
 
     const ensureMeta = (attr: 'name' | 'property', key: string, value: string) => {
       let el = document.querySelector<HTMLMetaElement>(`meta[${attr}="${key}"]`);
@@ -400,6 +392,8 @@ export default function App() {
     ensureMeta('property', 'og:url', targetUrl);
     ensureMeta('property', 'og:title', targetTitle);
     ensureMeta('property', 'og:description', targetDesc);
+    ensureMeta('name', 'twitter:title', targetTitle);
+    ensureMeta('name', 'twitter:description', targetDesc);
   }, [activeBotGuide]);
 
   // Abort any in-flight live inspection on unmount
@@ -583,12 +577,12 @@ export default function App() {
       setInputMode(normalized.isManual ? 'manual' : 'url');
       setUrlInput(normalized.finalUrl);
       if (normalized.isManual) {
-        setManualTargetUrl(normalized.finalUrl);
+        setManualTargetUrl(reportUrl(normalized));
       }
       setActiveReport(normalized);
       setIsSharedSnapshot(true);
       setMobileSearchExpanded(false);
-      setGeneratorSeedReport(normalized);
+      setGeneratorSeedReport(isCurrentReport(normalized) ? normalized : null);
       setSection('inspector');
       return true;
     };
@@ -661,7 +655,7 @@ export default function App() {
     report: InspectionReport,
     preferredTab?: GeneratorTabId
   ) => {
-    setGeneratorSeedReport(report);
+    setGeneratorSeedReport(isCurrentReport(report) ? report : null);
     setGeneratorInitialTab(preferredTab ?? recommendGeneratorTab(report).tab);
     navigateToSection('generator');
   };
@@ -673,13 +667,13 @@ export default function App() {
     setInputMode(report.isManual ? 'manual' : 'url');
     setUrlInput(report.finalUrl);
     if (report.isManual) {
-      setManualTargetUrl(report.finalUrl);
+      setManualTargetUrl(reportUrl(report));
     }
     setActiveReport(report);
     setIsSharedSnapshot(false);
     clearUrlAndShareParams();
     setMobileSearchExpanded(false);
-    setGeneratorSeedReport(report);
+    setGeneratorSeedReport(isCurrentReport(report) ? report : null);
     setSection('inspector');
     setMobileNavOpen(false);
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
@@ -695,9 +689,10 @@ export default function App() {
 
   // Find the most recent previous scan of the same URL in history for before/after diffing (supports both live & manual)
   const previousReportForActive = useMemo(() => {
-    if (!activeReport || activeReport.isDemo) return null;
+    if (!activeReport || activeReport.isDemo || !reportUrl(activeReport)) return null;
     const match = history.find(
-      (entry) => entry.finalUrl === activeReport.finalUrl && entry.id !== activeReport.id
+      (entry) => entry.finalUrl === activeReport.finalUrl && entry.id !== activeReport.id &&
+        entry.report.analysisVersion === activeReport.analysisVersion && Boolean(entry.isManual) === Boolean(activeReport.isManual)
     );
     return match?.report ?? null;
   }, [activeReport, history]);
@@ -824,7 +819,7 @@ export default function App() {
 
       {/* Quiet Honest Footer */}
       <div className="border-t border-slate-200/80 px-5 py-3.5 text-[11px] leading-relaxed text-slate-500">
-        登録不要 · サーバー非保存 · 公開仕様の事実のみ検証
+        登録不要 · 診断データの保存先はこのブラウザー
       </div>
     </div>
   );
@@ -954,7 +949,7 @@ export default function App() {
                 {!isCompactSearchBar && (
                   <div className="max-w-3xl">
                     <p className="text-[13px] font-semibold tracking-wide text-[#1D4ED8]">
-                      無料・登録不要・サーバー非保存
+                      無料・登録不要
                     </p>
                     <h1 className="editorial-title mt-2.5 text-slate-900">
                       <span className="inline-block">検索ボットの</span><wbr />
@@ -1136,7 +1131,7 @@ export default function App() {
                         htmlFor="manual-target-url"
                         className="block text-xs font-semibold text-slate-700"
                       >
-                        想定URL（パス判定・HTTPS判定用／任意）
+                        想定URL（任意。空欄の場合は / の巡回設定を確認）
                       </label>
                       <input
                         id="manual-target-url"

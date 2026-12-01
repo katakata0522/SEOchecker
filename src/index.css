@@ -61,7 +61,11 @@
   font-size: clamp(1.45rem, 1.1rem + 1vw, 2rem);
 }
 
-.inspection-report section[id] h2, .priority-title {
+.inspection-report section[id] h2, .bot-guide-article p { max-inline-size: 44em; line-break: strict; overflow-wrap: anywhere; }
+.bot-guide-article h2 { letter-spacing: .025em; }
+.bot-guide-article section { scroll-margin-top: 4rem; }
+
+.priority-title {
   font-size: clamp(1rem, .92rem + .36vw, 1.25rem);
   line-height: 1.55;
   letter-spacing: .015em;

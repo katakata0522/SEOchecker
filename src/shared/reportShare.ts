@@ -1,4 +1,6 @@
+import { reportTargetLabel, reportUrl } from './reportVersion.ts';
 import { buildPlainSummary } from './generators';
+import { llmsLabel, sitemapLabel } from './assetStatus.ts';
 import { formatBotCount } from './robotsParser.ts';
 import type { InspectionReport } from './types';
 
@@ -12,9 +14,9 @@ const MAX_SHARE_TOKEN_LENGTH = 32_000;
 export function buildPdfDocumentTitle(report: InspectionReport): string {
   let host = 'report';
   try {
-    host = new URL(report.finalUrl).hostname.replace(/[^a-z0-9.-]/gi, '_');
+    host = new URL(reportUrl(report)).hostname.replace(/[^a-z0-9.-]/gi, '_');
   } catch {
-    host = report.origin.replace(/^https?:\/\//i, '').replace(/[^a-z0-9.-]/gi, '_') || 'report';
+    host = report.isManual && !report.inputUrl ? 'manual' : report.origin.replace(/^https?:\/\//i, '').replace(/[^a-z0-9.-]/gi, '_') || 'report';
   }
   const dt = new Date(report.inspectedAt);
   const datePart = Number.isNaN(dt.getTime())
@@ -94,6 +96,7 @@ function compactReportForShare(report: InspectionReport): InspectionReport {
     },
     robots: {
       ...report.robots,
+      sourceText: undefined,
       rawSnippet: report.robots.rawSnippet.slice(0, 800),
       sitemaps: report.robots.sitemaps.slice(0, 5),
     },
@@ -225,16 +228,18 @@ export function buildShareSummaryText(report: InspectionReport, shareUrl?: strin
   const mainChars = report.rawText.mainContentCharCount ?? report.rawText.visibleCharCount;
 
   const lines = [
-    `【CrawlLens 技術診断結果】${report.meta.title || report.finalUrl}`,
-    `URL: ${report.finalUrl}`,
+    `【CrawlLens 技術診断結果】${report.meta.title || reportTargetLabel(report)}`,
+    `URL: ${reportTargetLabel(report)}`,
     `結論: ${summary.headline}`,
-    `・必須SEOチェック: ${
+    `・基本チェック（計測対象）: ${
       htmlUnavailable
         ? '未計測（HTML取得制限）'
         : `${report.seoSummary.criticalPass}/${report.seoSummary.criticalTotal}`
     }`,
-    `・従来検索ボット許可: ${formatBotCount(report.robots.summary.searchAllowed, report.robots.summary.searchTotal, '種')}`,
-    `・AI検索ボット許可: ${formatBotCount(report.robots.summary.aiSearchAllowed, report.robots.summary.aiSearchTotal, '種')}`,
+    `・従来検索ボットの設定上の許可: ${formatBotCount(report.robots.summary.searchAllowed, report.robots.summary.searchTotal, '種')}`,
+    `・AI検索ボットの設定上の許可: ${formatBotCount(report.robots.summary.aiSearchAllowed, report.robots.summary.aiSearchTotal, '種')}`,
+    `・llms.txt：${llmsLabel(report.llmsTxt, report.isManual)}`,
+    `・サイトマップ：${sitemapLabel(report.sitemap, report.isManual)}`,
     `・初期HTMLメイン本文: ${htmlUnavailable ? '未計測' : `${mainChars.toLocaleString('ja-JP')}文字`}`,
   ];
   if (shareUrl) {
@@ -252,7 +257,7 @@ export function buildSocialShareLinks(
   mailtoUrl: string;
 } {
   const summary = buildPlainSummary(report);
-  const shortTitle = (report.meta.title || report.finalUrl).slice(0, 60);
+  const shortTitle = (report.meta.title || reportTargetLabel(report)).slice(0, 60);
   const postText = `CrawlLensで「${shortTitle}」のSEO・AI検索クローラー設定を診断しました（${summary.headline}）`;
   const emailSubject = `【SEO・AIクローラー診断結果】${shortTitle}`;
   const emailBody = buildShareSummaryText(report, shareUrl);

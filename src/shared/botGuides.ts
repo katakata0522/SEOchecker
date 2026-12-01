@@ -7,15 +7,15 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
     userAgent: 'Googlebot',
     oneLineSummary: 'Google検索や検索画面の「AIによる概要（AI Overviews）」にサイトを載せるための基本クローラー',
     defaultPolicyBadge: 'allow-recommended',
-    defaultPolicyLabel: '公開サイトは原則「許可」必須',
+    defaultPolicyLabel: 'Googleに巡回してほしいページは許可',
     whatIsIt:
       'Google検索の索引（インデックス）を作るために、世界中のWebページを読みにくる公式ロボットです。通常の検索結果だけでなく、検索画面の上に出る「AI Overviews（AIによる概要）」も、この Googlebot が読み取ったページ情報をもとに表示されます。',
     howItWorksPlain:
-      '最初にサイトの玄関にある robots.txt（立ち入りルール表）を確認し、問題なければHTML・見出し・画像・リンクを読み取ってGoogleのデータベースに登録します。JavaScriptで動くページも後から専用ブラウザで描画してくれますが、最初からHTMLに文章が入っている方がずっと速く確実に読まれます。',
+      'Googlebotはrobots.txtを確認してからページを取得します。GoogleはHTMLの処理後にJavaScriptを実行することもあります。',
     whatHappensIfAllowed:
-      'Google検索やAI Overviewsにページが登録され、検索キーワードから新しい読者やお客様に見つけてもらえる土台ができます。',
+      'Googleがページを取得して検索登録を検討できます。登録やAIによる概要への掲載は個別に決まります。',
     whatHappensIfBlocked:
-      'Google検索にページの中身が正しく載らなくなります。よそのサイトからリンクされていても「説明文なし」のそっけないURLだけが出たり、事実上Google経由のアクセスが途絶えてしまいます。',
+      'Googlebotは対象の本文を取得できません。別のページからリンクされていれば、URLだけが検索結果に表示される場合があります。',
     whatAiAndBotLooksFor: [
       '「何のページか」が一目で伝わる具体的な <title> と <h1> 見出し（全ページ同じサイト名だけにしない）',
       'JavaScriptが動く前の最初のHTMLに、大切な本文テキストがきちんと入っていること',
@@ -23,19 +23,19 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
       '誰が運営・執筆しているかや更新日がはっきり分かり、可能なら構造化データ（JSON-LD）も整っていること',
     ],
     vibeCodingPitfall:
-      'Vite + React などでバイブコーディングしたサイトをそのまま公開すると、最初のHTMLが <div id="root"></div> だけの空っぽになりがちです。Googlebotは後からJavaScriptを動かしてくれますが、反映が遅れたり、どのページを開いてもタイトルやSNSシェア画像が同じになって検索結果で損をすることがよくあります。',
+      'ブラウザでは読める記事でも、最初のHTMLには本文が含まれない場合があります。Googleが描画した内容はSearch ConsoleのURL検査で確認できます。',
     recommendedBySiteType: [
       {
         siteType: '個人サービス・ブログ・企業サイト・EC（人に見てもらいたい公開サイト全般）',
-        recommendation: '必ず「許可」にする',
+        recommendation: '検索に公開するページの巡回を許可する',
         reason:
-          'Googlebotを止めるとGoogle検索からの訪問そのものが消えてしまいます。見せたくない管理画面や下書きページがあるなら、サイト全体ではなくそのURLだけを除外するか、ログイン制限で守ってください。',
+          'サイト全体を巡回禁止にすると公開記事の本文まで取得できなくなります。非公開のページは認証で保護してください。',
       },
       {
         siteType: 'Google検索には載せたいけれど、GeminiのAI学習は断りたいサイト',
         recommendation: 'Googlebotは「許可」のまま、Google-Extended だけを拒否する',
         reason:
-          'Googlebotを止めると通常検索まで消えてしまいます。AI学習の管理は、必ず別枠の Google-Extended で切り分けます。',
+          'Googleの検索巡回と、検索以外の生成AI製品での利用には別々の設定があります。',
       },
     ],
     robotsAllowSnippet: 'User-agent: Googlebot\nAllow: /',
@@ -68,11 +68,11 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
     whatIsIt:
       'Microsoftの検索エンジン「Bing」と、WindowsやEdgeに標準で入っている「Microsoft Copilot」のWeb検索のために巡回する公式クローラーです。さらにDuckDuckGoなどいくつかの外部検索サービスも、裏側でBingの検索データベースを活用しています。',
     howItWorksPlain:
-      'robots.txt と sitemap.xml（ページ一覧地図）を見ながらページを読み取ります。Googlebotほど大規模にJavaScriptを自動実行するわけではないため、最初のHTMLに文章がそのまま書かれているサイトの方が安定して登録されます。',
+      'Bingbotは公開ページを巡回してBingの索引を作ります。サイトマップでは、運営者が見つけてほしいURLを知らせることができます。',
     whatHappensIfAllowed:
       'Bing検索やMicrosoft Copilotの回答内リンクに加え、Bingの仕組みを使う検索サービスからもあなたのサイトを見つけてもらえます。',
     whatHappensIfBlocked:
-      'Bing検索とCopilotのWeb検索からサイトが出なくなります。会社のパソコンは初期ブラウザがEdge＋Bingのまま使われていることも多く、ビジネス向けサービスや企業サイトでは意外と大きな取りこぼしになります。',
+      'Bingbotは対象の本文を取得できなくなります。Bingの登録状況はBing Webmaster Toolsで確認できます。',
     whatAiAndBotLooksFor: [
       '最初のHTMLに本文・見出し・リンクがそのまま出力されていること（JavaScript頼みにしすぎない）',
       '新しいページを早く見つけてもらうため、sitemap.xml の場所を robots.txt に書いておくこと',
@@ -80,13 +80,13 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
       '内容が素直に伝わるタイトル・説明文と、ページ内の明確な更新日',
     ],
     vibeCodingPitfall:
-      '「Googleだけ見ておけばいいよね」と思われがちですが、法人PCやWindows標準のCopilotで調べる人はBingの検索結果を見ています。また、JavaScriptだけで画面を描画する構成だと、Google以上に中身を拾ってもらえないことがあります。',
+      'Bing向けの設定はGoogle向けと個別に確認できます。公開したページをBingで検索できるようにしたいときは、Bingbotの拒否指定が残っていないか調べてください。',
     recommendedBySiteType: [
       {
         siteType: 'BtoBサービス・企業サイト・個人アプリ・ブログ全般',
         recommendation: '「許可」にする',
         reason:
-          'Windows環境やCopilotから調べるビジネス層を逃さないため、Googlebotとセットで許可しておくのが安心です。',
+          'Bingからページを見つけてほしい場合はBingbotによる巡回を許可します。',
       },
       {
         siteType: 'ログイン必須の管理画面・会員限定ページ',
@@ -125,19 +125,19 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
     whatIsIt:
       'OpenAIが「ChatGPT検索（ChatGPT Search）」でWebの最新情報を調べ、回答の中にあなたのサイト名やURLリンク（出典）を載せるために巡回させている検索専用クローラーです。AIの頭脳を鍛える「モデル学習（GPTBot）」とははっきり役割が分けられており、OpenAI公式も学習には使わないと明記しています。',
     howItWorksPlain:
-      '普段から公開ページを巡回して検索リストを作り、誰かがChatGPTで調べものをしたときに「このサイトに詳しい情報がありますよ」と出典リンク付きで紹介できるようにします。原則としてJavaScriptは動かさず、サーバーが最初に返すHTMLをそのまま読み取ります。',
+      'OpenAIは公開ページを探してChatGPT検索に載せるためにOAI-SearchBotを使います。CrawlLensはサーバーが最初に返したHTMLを調べます。',
     whatHappensIfAllowed:
       'ChatGPTで関連する質問がされたとき、あなたのページが情報源として取り上げられ、クリックできるリンク付きで紹介されるチャンスが生まれます。',
     whatHappensIfBlocked:
-      'ChatGPT検索の回答（要約や根拠）にページ本文が使われなくなり、出典として紹介されにくくなります（サイト名をそのまま指名検索されたときの単純リンクのみ残る場合があります）。「AI学習だけ止めたかった」のに、うっかりこれも止めているサイトが本当に多いです。',
+      '拒否したページはChatGPT検索の回答用に表示されなくなります。利用者をサイトへ案内するためのリンクは残る場合があります。',
     whatAiAndBotLooksFor: [
-      'JavaScriptが動く前の素のHTMLに、メインの文章がしっかり書かれていること（空っぽのSPA画面は読めない）',
+      '初期HTMLに説明があるか、ブラウザで表示した本文と比べる',
       '質問に対する結論・手順・料金・スペックなどが、見出し（H1〜H3）と箇条書きで整理されていること',
       '誰が発信している情報かが一目でわかること（運営者名・著者・更新日・構造化データ）',
       'Cloudflareなどのセキュリティ制限（WAF）で公式ボットまで403エラーで弾いてしまっていないこと',
     ],
     vibeCodingPitfall:
-      'つまずきやすいのは大きく2つです。1つ目は「AIボットは怖いから全部止めよう」とネットの古い設定例を貼って、学習用の GPTBot と一緒に検索用の OAI-SearchBot まで止めてしまうこと。2つ目は React/Vite などで画面を全部JavaScriptで描画しており、ボットから見ると本文がほぼゼロ文字になっていることです。',
+      '学習用のGPTBotと検索用のOAI-SearchBotは個別に設定できます。学習だけを断りたい場合は検索用のルールも確認してください。',
     recommendedBySiteType: [
       {
         siteType: '集客・認知を広げたいサービス・個人開発アプリ・ブログ・企業サイト',
@@ -171,7 +171,7 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
       },
     ],
     officialDocTitle: 'OpenAI 公式クローラー仕様（OAI-SearchBot / GPTBot / ChatGPT-User）',
-    officialDocUrl: 'https://platform.openai.com/docs/bots',
+    officialDocUrl: 'https://developers.openai.com/api/docs/bots',
   },
   {
     slug: 'perplexitybot',
@@ -182,11 +182,11 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
     whatIsIt:
       '出典リンク付きのAI検索として使われている「Perplexity」が、回答の根拠になるページを探して検索インデックスを作るために巡回する公式クローラーです。Perplexityの公式ドキュメントでは、基盤モデルの学習用ではなく検索結果・引用表示のためだと明記されています。',
     howItWorksPlain:
-      'サイトの robots.txt を確認したうえでページを読み取り、回答文の中の脚注番号（[1][2]のような出典リンク）として案内できるよう情報を整理します。多くのAI検索ボットと同じく、JavaScriptで後から表示される文章は読まれにくいので、最初からHTMLに文章を出しておくのが確実です。',
+      'PerplexityBotはrobots.txtの指定に従い、検索結果で見つけてリンクできるようにページを収集します。',
     whatHappensIfAllowed:
-      'Perplexityで誰かが調べものをしたときに、あなたの記事やサービスページが出典リンク付きで紹介され、興味を持った人がクリックして訪れてくれる経路ができます。',
+      '公開ページがPerplexityの検索結果や回答の出典候補になります。引用の有無は実際の回答で確認できます。',
     whatHappensIfBlocked:
-      'Perplexityの検索インデックスから本文が除外され、回答の根拠として引用・リンクされにくくなります（反映には最大24時間ほどかかります）。',
+      'このボットによる巡回を拒否すると、Perplexityがそのページを検索用に取得することを制限できます。',
     whatAiAndBotLooksFor: [
       '実体験や一次情報、具体的な数値、比較表、よくある質問（FAQ）など引用しやすいはっきりした文章',
       'JavaScriptを動かさなくても最初のHTMLに本文がしっかり入っていること',
@@ -194,13 +194,13 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
       '表示が安定していて、アクセス時にエラー（403や500番台）で弾かれないこと',
     ],
     vibeCodingPitfall:
-      'バイブコーディングで作ったランディングページ（LP）は、見た目を重視するあまり、料金や強みが画像の中だけに入っていたり、クリックしないと開かないJavaScriptのタブ内に隠れていることがあります。最初のHTMLに普通の文字として書かれていない情報は、PerplexityBotに見つけてもらえません。',
+      '画像の中にしかない料金や、クリック後に初めて読み込む説明は、初期HTMLのテキストだけでは確認できません。画面の表示と本文の抜粋を比べてください。',
     recommendedBySiteType: [
       {
         siteType: 'SaaS・個人開発アプリ・解説記事・企業サイト',
         recommendation: '「許可」にする',
         reason:
-          'Perplexityは具体的な調べものをしている人が多く、出典リンクをクリックしてサイトまで来てくれやすいのが特徴です。',
+          '検索結果にページへのリンクを載せてほしい場合は、PerplexityBotの巡回を許可します。',
       },
       {
         siteType: 'AI検索での要約・引用そのものを避けたいメディアや会員制サイト',
@@ -239,11 +239,11 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
     whatIsIt:
       'AnthropicのAI「Claude」に組み込まれているWeb検索機能で、質問に合うページを見つけて出典リンク付きで案内するための検索用クローラーです。モデル学習用の「ClaudeBot」とは別の名前で管理されています。',
     howItWorksPlain:
-      'robots.txt のルールを守りながら公開ページを巡回し、ClaudeがWeb検索するときに参照する候補リストを最新に保ちます。技術ドキュメントや手順書、仕様解説など、筋道立てて書かれたページと特に相性が良い傾向があります。',
+      'AnthropicはClaude-SearchBotを使ってウェブ検索を改善しています。サイト運営者はrobots.txtで対象パスを指定できます。',
     whatHappensIfAllowed:
-      'ClaudeでWeb検索を使った人に対して、あなたのサイトが関連情報や出典リンクとして紹介されるようになります。',
+      'Claudeの検索用クローラーが対象ページを取得できます。回答にどのページが引用されるかは検索内容によります。',
     whatHappensIfBlocked:
-      'ClaudeのWeb検索候補から外れ、検索結果や回答内の出典として表示されにくくなります。',
+      '該当ページの取得を制限できます。Claudeの検索結果に現れる機会にも影響する可能性があります。',
     whatAiAndBotLooksFor: [
       '最初のHTMLからメインの本文が途切れず読み取れること（SSRや事前書き出しなど）',
       'H1→H2→H3と見出しの階層がきれいで、見出しごとに要点がすっきりまとまっていること',
@@ -251,7 +251,7 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
       '技術ドキュメントや製品サイトなら、主要ページをまとめた /llms.txt を置いておくと親切（任意）',
     ],
     vibeCodingPitfall:
-      'Anthropicの学習ボットを止めようとして、学習用の「ClaudeBot」だけでなく検索用の「Claude-SearchBot」までまとめてブロックしてしまうケースがよくあります。開発者やIT系の仕事をしている人はClaudeの利用率が高いので、アプリやツールを紹介するサイトなら検索用だけ許可しておくと得をします。',
+      '検索と学習で方針が違う場合は、Claude-SearchBotとClaudeBotの設定をそれぞれ確認してください。',
     recommendedBySiteType: [
       {
         siteType: '開発ツール・技術ブログ・SaaS・一般公開サイト',
@@ -294,20 +294,20 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
     defaultPolicyBadge: 'allow-recommended',
     defaultPolicyLabel: '通常は「許可」がおすすめ',
     whatIsIt:
-      '自動でWeb全体を巡回するロボットではありません。実際の人間がChatGPTのチャット欄に「https://あなたのサイト.com の料金を教えて」「この記事を3行でまとめて」とURLを渡した瞬間に、その人の代わりにページを開きに来るボットです。',
+      'ChatGPTの利用者が公開ページの確認を頼むと、ChatGPT-Userがその人に代わってアクセスすることがあります。',
     howItWorksPlain:
-      '人からのリクエストがあったときだけ対象ページへアクセスし、HTML本文を読んでチャット画面で答えます。なお、自動巡回ではなく「人間の操作を代行する」仕組みのため、OpenAI公式ドキュメントでも通常の自動クローラーとは異なり robots.txt のルールが常にそのまま適用されるわけではない旨が案内されています。',
+      'OpenAIは、人の依頼で取得するときにはrobots.txtの指定が適用されない場合があると説明しています。',
     whatHappensIfAllowed:
-      'あなたのサービスを検討している人がURLをChatGPTに貼って特徴を調べたり、他社と比較したりするときに、正しい情報をスムーズに読み取ってもらえます。',
+      '利用者が依頼したページの取得に使われます。実際に開けるかはサーバーの応答や認証にも左右されます。',
     whatHappensIfBlocked:
-      'アクセス制限（WAFや認証等）で弾かれると、ユーザーがせっかくあなたのURLをChatGPTに渡しても「ページを開けませんでした」とエラーになり、比較検討から外れてしまうことがあります。',
+      'robots.txtに拒否と書いても、利用者の依頼による取得には適用されない場合があります。非公開の情報は認証で保護してください。',
     whatAiAndBotLooksFor: [
       '料金・機能・よくある質問などの大事な情報が、最初のHTMLに普通のテキストで書かれていること',
       'アクセスしたときに時間がかかりすぎず、正常にHTML（ステータス200）を返せること',
       'セキュリティ設定（WAF）が強すぎて、正規のアクセスまで一斉に弾いてしまわないこと',
     ],
     vibeCodingPitfall:
-      '自分が作ったアプリのURLをChatGPTに貼って「このサービスの強みを要約して」と試したのに、全然違う話になったりエラーになることがあります。原因の多くは「JavaScriptがないと中身が空っぽ（CSRのみ）」か「CloudflareなどのWAFでアクセスを弾いている」ことです。また、robots.txt だけでは確実に止められない場合があるため、見せたくないページは必ずログイン認証で守ってください。',
+      'URLを渡しても内容を読み出せないときは、まずサーバーの応答と、初期HTMLに含まれる本文を確かめてください。',
     recommendedBySiteType: [
       {
         siteType: 'LP・製品ページ・採用ページ・ドキュメント・ブログ',
@@ -341,7 +341,7 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
       },
     ],
     officialDocTitle: 'OpenAI 公式クローラー仕様（ChatGPT-User）',
-    officialDocUrl: 'https://platform.openai.com/docs/bots',
+    officialDocUrl: 'https://developers.openai.com/api/docs/bots',
   },
   {
     slug: 'claude-user',
@@ -352,18 +352,18 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
     whatIsIt:
       '人間がClaudeのチャット上でURLを指定して、要約・翻訳・仕様確認・コード参照などを頼んだときに、その場限りでページを読みに来るユーザー起点のボットです。サイト全体を自動で巡回するクローラーではありません。',
     howItWorksPlain:
-      '人の質問をきっかけに対象の1ページだけを取得し、その場の回答づくりに使います。バイブコーディング中の開発者が、APIリファレンスやツールの公式ページをClaudeに読ませて質問するときにもよく動きます。',
+      '利用者がClaudeにページの参照を依頼したとき、その内容を取得するために使われます。',
     whatHappensIfAllowed:
-      '読者や開発者があなたのサイトURLをClaudeに貼って質問したとき、最新の正確な内容をもとに答えてもらえます。',
+      '利用者が指定したページをClaudeが直接参照できる候補になります。',
     whatHappensIfBlocked:
-      'Claude上からURLを読み込めなくなり、質問への回答にあなたのページ内容が使われなくなります。特に開発者向けドキュメントやツール紹介ページでは不便になりやすいです。',
+      'AnthropicはClaude-Userの拒否指定を尊重すると説明しています。そのページを利用者の依頼で参照する機能に影響します。',
     whatAiAndBotLooksFor: [
       'JavaScriptを動かさなくても、最初のHTMLに本文やコード例がそのまま入っていること',
       '飾りのタグが多すぎず、<main> や <article> の中にページの要点がまとまっていること',
-      'ドキュメントサイトなら、主要ページの案内地図になる /llms.txt があるとさらに読まれやすい',
+      '案内用のllms.txtは任意。Claude-Userによる取得は指定されたURLで確かめる',
     ],
     vibeCodingPitfall:
-      'バイブコーディングで作ったアプリの使い方や料金表を、クリックで切り替えるJavaScriptのタブ内に隠していると、Claude-Userからは「最初に表示されているタブしか読めない」ことがよくあります。大事な説明はHTMLにそのまま展開しておくか、URLを分けておくと取りこぼしがなくなります。',
+      '画面にある説明をClaudeが取得できたかを調べるときは、対象URL、サーバーの応答、初期HTMLの内容を順に確認してください。',
     recommendedBySiteType: [
       {
         siteType: '開発者向けドキュメント・SaaS・一般公開Webサイト',
@@ -410,9 +410,9 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
     howItWorksPlain:
       'ユーザーがリンクを開いて中身を確かめる動きを代行する仕組みです。そのためPerplexity公式ドキュメントでも、Perplexity-User は原則として robots.txt のルールを無視する（自動クローラーとは扱いが異なる）と明記されています。',
     whatHappensIfAllowed:
-      'Perplexityの利用者があなたの最新記事や商品URLを参照したとき、古い情報ではなく今の正確な内容をもとに答えてもらえます。',
+      '利用者の質問に応じて対象ページを取得することがあります。許可指定だけではページを取得した実績は分かりません。',
     whatHappensIfBlocked:
-      '正直な注意点として、Perplexity-User は公式仕様上 robots.txt の Disallow を原則無視します。そのため robots.txt に拒否を書いても遮断されない前提で考え、本当にアクセスを止めたいページはログイン認証やサーバー側（IP／WAF）の制御を使う必要があります。',
+      'Perplexityは、利用者が依頼した取得では通常robots.txtの指定を適用しないと説明しています。非公開の情報は認証で保護してください。',
     whatAiAndBotLooksFor: [
       '最新の価格・発売日・仕様変更などが、最初のHTMLに普通のテキストで明記されていること',
       'サーバー応答が速く、正常なステータス（HTTP 200）でページを返せること',
@@ -464,11 +464,11 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
     whatIsIt:
       'OpenAIが次世代のGPTモデルなどを賢くするための教材データとして、公開されているWebページの文章を集める公式クローラーです。「ChatGPTの検索結果に出すため」の OAI-SearchBot とは完全に別のボットです。',
     howItWorksPlain:
-      '公開サイトの robots.txt を読み、GPTBot が許可されていればページ文章を今後のモデル学習データ候補として収集します。Disallow: / を書いておけば、今後の収集対象から外れます（変更の反映には約24時間かかり、すでに過去モデルに学習済みの知識を遡って消すものではありません）。',
+      'GPTBotは公開サイトのrobots.txtを参照します。学習候補の収集を拒否したいページは、GPTBotのグループに対象パスを指定してください。',
     whatHappensIfAllowed:
       'あなたのサイトの公開情報が、将来のOpenAIモデルの知識づくりに教材として使われる可能性があります（検索結果のように、毎回出典リンク付きで紹介される仕組みではありません）。',
     whatHappensIfBlocked:
-      'OpenAIの今後のモデル学習データ収集を断ることができます。大事なポイントとして、GPTBot を拒否しても OAI-SearchBot を許可していれば、ChatGPT検索での出典リンク表示はそのまま続けられます。',
+      'GPTBotによる今後の学習用データ収集を拒否できます。ChatGPT検索の巡回はOAI-SearchBotで別に指定します。',
     whatAiAndBotLooksFor: [
       '「学習だけ断り、ChatGPT検索には出したい」なら、GPTBot を拒否しつつ OAI-SearchBot は許可と書き分けること',
       'サイト全体ではなく一部フォルダ（例：/blog/ や /works/）だけ学習から外すこともできる',
@@ -509,7 +509,7 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
       },
     ],
     officialDocTitle: 'OpenAI 公式ドキュメント（GPTBot）',
-    officialDocUrl: 'https://platform.openai.com/docs/bots',
+    officialDocUrl: 'https://developers.openai.com/api/docs/bots',
   },
   {
     slug: 'claudebot',
@@ -520,11 +520,11 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
     whatIsIt:
       'Anthropicが次世代Claudeモデルの学習や安全性・性能向上のために公開Webページを収集するクローラーです。ClaudeのWeb検索で出典リンクを出す「Claude-SearchBot」や、ユーザー操作時に開く「Claude-User」とははっきり分けられています。',
     howItWorksPlain:
-      'robots.txt のルールに従って巡回し、Disallow 指定のあるサイトやパスは今後の学習収集から外します。なおAnthropic公式は、IPアドレス単位の遮断ではなく robots.txt での制御を推奨しています。',
+      'Anthropicは2026年10月30日に共通の学習シグナル「__usage_ai-training」への対応を段階的に始めました。ClaudeBotの個別指定があればそちらを優先します。',
     whatHappensIfAllowed:
       '公開ページの文章や構造が、Anthropicの将来のAIモデル学習・改善の教材データとして使われる可能性があります。',
     whatHappensIfBlocked:
-      'Anthropicの今後のモデル学習用クロールを止められます。Claude-SearchBot や Claude-User を許可したままにしておけば、ClaudeのWeb検索やユーザーからのURL参照には影響しません。',
+      '対象パスの今後のコンテンツをAnthropicの学習用データセットから除く意思を示せます。検索巡回と利用者の依頼による取得にはそれぞれ別の指定があります。',
     whatAiAndBotLooksFor: [
       '学習を断りたい場合は、robots.txt に「User-agent: ClaudeBot」とスペルミスなく書くこと（User-agent名の大文字・小文字は規格上区別されませんが、公式表記で揃えると見直しやすくなります。なお Disallow: の後に書くURLパスは大文字・小文字が区別されます）',
       '学習だけ拒否して検索露出を残したいなら、Claude-SearchBot まで一緒にブロックしないよう分けて書くこと',
@@ -543,7 +543,7 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
         siteType: 'オープンソース・技術仕様書などAIの知識に入ってほしい公開ドキュメント',
         recommendation: '「許可」にする',
         reason:
-          '開発支援AIがあなたのライブラリやAPIの正しい使い方を覚えやすくなります。',
+          '公開資料を学習候補として収集することを許可できます。モデルが特定の仕様を学んだかどうかはここでは分かりません。',
       },
     ],
     robotsAllowSnippet: 'User-agent: ClaudeBot\nAllow: /',
@@ -570,25 +570,25 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
   {
     slug: 'google-extended',
     userAgent: 'Google-Extended',
-    oneLineSummary: 'Google検索の順位には影響せず、GeminiやVertex AIでの利用だけを管理する専用スイッチ',
+    oneLineSummary: 'Googleが収集したコンテンツを生成AI製品の学習や回答の根拠に使う際の制御トークン',
     isControlToken: true,
     defaultPolicyBadge: 'block-if-no-training',
     defaultPolicyLabel: '方針で判断（検索順位には無影響）',
     whatIsIt:
-      '実は「Google-Extended」という名前のロボットが別でアクセスしてくるわけではありません。普段巡回している Googlebot や GoogleOther などが robots.txt を読んだとき、「このページをGeminiのモデル学習や、Geminiアプリ／Vertex AIが回答の根拠に使う参照（グラウンディング）に使ってよいか？」を判断するための専用スイッチ（制御トークン）です。',
+      'Google-Extendedは、Googleが収集済みのコンテンツの利用目的を指定するための名前です。専用のクローラーはありません。',
     howItWorksPlain:
-      'robots.txt に User-agent: Google-Extended と Disallow: / を書いておくと、Googleのクローラーがその設定を記録し、「Google通常検索や検索画面のAI Overviewsには普通に載せるけれど、Geminiの学習やGoogle検索以外の生成AI製品での参照には使わない」という扱いに切り替えます。独立したボットではないため、サーバーのアクセスログに Google-Extended という名前自体は出てきません。',
+      '対象はGoogleが提供する商用生成AI製品の将来の基盤モデルの学習や、検索以外の対象製品が回答の根拠として使う情報です。適用範囲と例外は公式資料で確認できます。',
     whatHappensIfAllowed:
-      'Googleの次世代Geminiモデルの学習や、Geminiアプリ・Vertex AIで最新情報を根拠に答える仕組み（グラウンディング）に公開コンテンツが使われる対象になります。',
+      '対象製品での学習や回答の根拠としての利用を許可します。特定のページが実際に使われたかは公開設定からは分かりません。',
     whatHappensIfBlocked:
-      'Geminiのモデル学習と、Google検索以外の商用生成AI製品（Geminiアプリ／Vertex AI等）での根拠参照を断ることができます。Google公式の明言どおり、通常のGoogle検索の掲載・順位や、Google検索内のAI Overviewsには影響しません。',
+      '対象となる利用を拒否できます。Google検索内のAIによる概要やAIモードへの掲載はSearch Consoleの「検索の生成AI」設定で管理します。',
     whatAiAndBotLooksFor: [
       '「Google検索（Googlebot）」と「Gemini利用管理（Google-Extended）」を混同せず書き分けること',
       'サーバーのログに Google-Extended が見つからなくても故障ではない（Googlebot等が代わりに読み取る仕組みのため）',
-      'Google検索内のAI Overviewsでの抜粋まで控えたい場合は、Google-Extended ではなく HTML の nosnippet / max-snippet や Search Console 側の設定を使う仕様の違いを知っておくこと',
+      'Google検索内のAI機能への掲載を管理したい場合は、Search Consoleで対象プロパティの設定を確認する',
     ],
     vibeCodingPitfall:
-      '「Geminiに学習されたくないからGooglebotを止めよう」として、Google検索からサイトごと消してしまうのが一番痛いミスです。Googlebot は絶対に許可したままにして、Gemini向けの利用管理だけ Google-Extended に書いてください。',
+      'Googlebotの巡回を止めると通常検索向けにも本文を取得できなくなります。生成AI製品での利用だけを管理したいときはGoogle-Extendedの指定を確認してください。',
     recommendedBySiteType: [
       {
         siteType: 'Google検索の流入は守りつつ、AI学習利用だけ控えたいサイト',
@@ -611,18 +611,18 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
         targetSlug: 'googlebot',
         targetName: 'Google 検索',
         difference:
-          'GooglebotはGoogle検索＆AI Overviewsの本体。Google-Extendedは検索順位に影響しないGemini／Vertex AI専用の管理スイッチです。',
+          'Googlebotは検索のために巡回します。Google-Extendedは収集済みの内容を対象の生成AI製品でどう利用できるかを指定します。',
       },
       {
         targetUserAgent: 'Applebot-Extended',
         targetSlug: 'applebot-extended',
         targetName: 'Apple AI 学習管理',
         difference:
-          'どちらも「検索ボット本体とは別に、AI学習利用だけをオン／オフする専用スイッチ」という同じ仕組み（Google版とApple版）です。',
+          'Applebot-ExtendedはAppleの基盤モデル学習を管理します。Google-Extendedには対象製品で回答の根拠として使う場合も含まれます。',
       },
     ],
     officialDocTitle: 'Google-Extended の仕組み（Google 検索セントラル公式）',
-    officialDocUrl: 'https://developers.google.com/search/docs/crawling-indexing/google-common-crawlers#google-extended',
+    officialDocUrl: 'https://developers.google.com/crawling/docs/google-extended',
   },
   {
     slug: 'ccbot',
@@ -633,23 +633,23 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
     whatIsIt:
       '非営利団体「Common Crawl」が、世界中の公開Webページの記録（アーカイブ）を誰でも使えるように集めているクローラーです。ここで集められた巨大なWebデータセットは、世界中の多くのAI企業・大学・オープンソースLLMの学習教材として幅広く再利用されています。',
     howItWorksPlain:
-      '特定の1社だけでなく、世界中の開発者や研究者がダウンロードできる共通データセットに公開ページの文章が収録されます。robots.txt で CCBot を拒否しておけば、今後のアーカイブ収集から外れます。',
+      'Common Crawlは公開ウェブの記録を収集し、データセットを公開します。サイト運営者はCCBotの巡回をパスごとに指定できます。',
     whatHappensIfAllowed:
       'あなたの公開ページがCommon Crawlの公開アーカイブに入り、さまざまなAIモデルの学習データや学術研究に使われる可能性があります（検索順位や集客への直接のプラス効果はありません）。',
     whatHappensIfBlocked:
-      'Common Crawlのデータセット収録を止められ、世界中の不特定多数のAIモデル学習データに文章が入り込むのを大きく減らせます。通常のGoogle検索やAI検索の露出に悪影響はありません。',
+      '対象ページに対するCCBotの今後の巡回を制限します。過去に配布されたデータや、第三者による学習への利用状況は判定できません。',
     whatAiAndBotLooksFor: [
       '検索エンジンではないため、「CCBotに見つけてもらうためのSEO対策」をする必要はありません',
       'AI学習を断る方針なら、GPTBot・ClaudeBot だけでなく CCBot まで合わせて拒否しておかないと、公開データセット経由で多くのAI教材に入りやすい点に注意',
     ],
     vibeCodingPitfall:
-      '「GPTBotとClaudeBotを止めたからAI学習対策はバッチリ！」と思っていても、CCBot が許可のままだと、オープンな学習データセット経由で別のAIモデルの教材に使われることがあります。学習を控えたいなら CCBot までセットで拒否しておくのが実務の定石です。',
+      'Common Crawlの収集を制限したいときはCCBotを個別に指定します。GPTBotやClaudeBotの指定は、それぞれの提供元の巡回に適用されます。',
     recommendedBySiteType: [
       {
         siteType: '独自記事・創作物・企業ノウハウの学習利用を控えたいサイト',
         recommendation: '「拒否（Disallow: /）」にする',
         reason:
-          '検索からのアクセスが減るデメリットがないため、学習拒否の方針ならまず止めておきたいボットの1つです。',
+          'Common Crawlによる今後の収集を制限したい場合に、この指定を使えます。',
       },
       {
         siteType: '学術データ・公共情報・オープンな技術資料として広く残したいサイト',
@@ -693,10 +693,10 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
     whatHappensIfAllowed:
       'Appleの生成AI基盤モデル（Apple Intelligenceや開発者向けAI機能など）の学習データとして、公開Webコンテンツが使われる対象になります。',
     whatHappensIfBlocked:
-      'Appleの生成AIモデル学習への利用を断ることができます。通常の検索クローラーである Applebot 自体を拒否しない限り、iPhoneやMacのSiri・Spotlight・Safari検索候補への表示はそのまま維持されます。',
+      'Appleが収集したコンテンツの基盤モデル学習への利用を拒否できます。SiriやSpotlightなどの検索に使うApplebotの巡回には別の指定が適用されます。',
     whatAiAndBotLooksFor: [
       'SiriやSpotlightの検索表示を残したいなら、Applebot 本体ではなく「Applebot-Extended」だけを拒否すること',
-      'AI学習を広く断る方針なら、GPTBot・ClaudeBot・Google-Extended・CCBot とセットで書いておくと抜け漏れがない',
+      '学習用の収集や利用に関わる各社の設定を、それぞれの提供元の資料で確認する',
     ],
     vibeCodingPitfall:
       '「AppleのAI学習を止めたい」と考えて User-agent: Applebot を Disallow にしてしまうと、iPhoneのSpotlight検索やSiriからの検索表示まで影響を受けてしまいます。学習の管理には、必ず後ろに「-Extended」が付いた Applebot-Extended を使ってください。',
@@ -722,7 +722,7 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
         targetSlug: 'google-extended',
         targetName: 'Gemini / Vertex 利用管理',
         difference:
-          'どちらも「検索本体には影響せずAI学習利用だけをオフにできる専用スイッチ」で、Apple版が Applebot-Extended、Google版が Google-Extended です。',
+          'どちらも収集済みコンテンツの利用を制御します。Appleは基盤モデルの学習、Googleは対象製品の学習と回答の根拠としての利用を扱います。',
       },
       {
         targetUserAgent: 'GPTBot',

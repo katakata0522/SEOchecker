@@ -1,3 +1,5 @@
+import { llmsLabel } from '../shared/assetStatus';
+import { isCurrentReport, reportTargetLabel } from '../shared/reportVersion';
 import { useMemo, useState } from 'react';
 import { ArrowUpRight, Search, Trash2 } from 'lucide-react';
 import { formatBotCount } from '../shared/robotsParser';
@@ -157,7 +159,7 @@ export function HistoryView({
                                 貼り付け検証 ·
                               </span>
                             )}
-                            <span className="truncate">{entry.finalUrl}</span>
+                            <span className="truncate">{reportTargetLabel(entry.report)}</span>
                           </div>
                         </button>
                       </div>
@@ -167,7 +169,7 @@ export function HistoryView({
                           <span className="mr-1 font-sans text-slate-400 md:hidden">SEO:</span>
                           {unavailable ? (
                             <span className="font-sans text-slate-500">
-                              取得制限 (HTTP {entry.httpStatus})
+                              {isManual ? 'HTML未入力' : `取得制限（HTTP ${entry.httpStatus}）`}
                             </span>
                           ) : (
                             <>
@@ -177,7 +179,7 @@ export function HistoryView({
                               {typeof entry.criticalIssues === 'number' &&
                                 entry.criticalIssues > 0 && (
                                   <span className="ml-1.5 font-sans text-[11px] font-medium text-red-700">
-                                    必須要確認 {entry.criticalIssues}
+                                    基本要確認 {entry.criticalIssues}
                                   </span>
                                 )}
                             </>
@@ -198,7 +200,7 @@ export function HistoryView({
                             {formatBotCount(entry.aiSearchAllowed, entry.aiSearchTotal)}
                           </span>
                           <span className="ml-2 font-sans text-[11px] text-slate-400">
-                            {entry.llmsFound ? 'llms有' : 'llms無'}
+                            {isCurrentReport(entry.report) ? 'llms.txt ' + llmsLabel(entry.report.llmsTxt, entry.isManual) : '以前の判定基準'}
                           </span>
                         </div>
 
