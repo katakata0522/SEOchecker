@@ -4,7 +4,7 @@ import type {
   InspectionReport,
   SeoCheckItem,
 } from './types';
-import { robotsEvidenceNote } from './robotsParser.ts';
+import { redirectCrawlIssue, robotsEvidenceNote } from './robotsParser.ts';
 
 export type PriorityImpact = 'high' | 'medium';
 
@@ -179,6 +179,9 @@ export function buildPriorityActions(report: InspectionReport): PriorityActionIt
   const htmlUnavailable = Boolean(report.htmlUnavailable || report.wafBlocked);
   const findCheck = (id: string) => report.seoChecks.find((c) => c.id === id);
 
+  const route = redirectCrawlIssue(report.redirectChain);
+  if (route) candidates.push({ id: 'robots-redirect', score: 101, severity: route.blocked ? 'fail' : 'warn', impact: 'high',
+    impactLabel: '経路を確認', title: route.headline, summary: route.detail, targetAnchor: '#section-robots', actionLabel: '転送経路を見る' });
   if (report.robots.summary.searchAllowed === null) {
     candidates.push({
       id: 'robots-unknown',
@@ -190,6 +193,14 @@ export function buildPriorityActions(report: InspectionReport): PriorityActionIt
       summary: robotsEvidenceNote(report.robots, report.isManual),
       targetAnchor: '#section-robots',
       actionLabel: '判定の詳細を見る',
+    });
+  }
+
+  if (report.sitemap.state === 'invalid') {
+    candidates.push({
+      id: 'sitemap-format', score: 72, severity: 'warn', impact: 'medium', impactLabel: '確認推奨',
+      title: 'サイトマップの形式を確認する', summary: report.sitemap.url + ' のXML形式と名前空間を確認してください。',
+      targetAnchor: '#section-seo', actionLabel: 'サイトマップの診断を見る',
     });
   }
 
@@ -314,11 +325,11 @@ export function buildPriorityActions(report: InspectionReport): PriorityActionIt
     }
 
     const canonicalCheck = findCheck('canonical');
-    if (canonicalCheck?.status === 'warn') {
+    if (canonicalCheck?.status === 'warn' || canonicalCheck?.status === 'fail') {
       candidates.push({
         id: 'seo-canonical',
-        score: 70,
-        severity: 'warn',
+        score: canonicalCheck.status === 'fail' ? 98 : 70,
+        severity: canonicalCheck.status,
         impact: 'medium',
         impactLabel: '影響度：中',
         title: '指定した正規URLが意図どおりか確認する',

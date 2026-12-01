@@ -1,6 +1,6 @@
 import type { InspectionReport } from './types.ts';
 
-export const ANALYSIS_VERSION = 2;
+export const ANALYSIS_VERSION = 3;
 export const historicalNote = '以前の判定基準で保存した診断です。現在の基準で設定を確認するには再診断してください。';
 
 // A pasted document can be checked for the root path without a known public origin.

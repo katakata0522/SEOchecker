@@ -575,7 +575,7 @@ export default function App() {
       const normalized = normalizeStoredReport(decoded);
       setErrorMessage(null);
       setInputMode(normalized.isManual ? 'manual' : 'url');
-      setUrlInput(normalized.finalUrl);
+      setUrlInput(normalized.inputUrl || normalized.finalUrl);
       if (normalized.isManual) {
         setManualTargetUrl(reportUrl(normalized));
       }
@@ -665,7 +665,7 @@ export default function App() {
     setIsLoading(false);
     setErrorMessage(null);
     setInputMode(report.isManual ? 'manual' : 'url');
-    setUrlInput(report.finalUrl);
+    setUrlInput(report.inputUrl || report.finalUrl);
     if (report.isManual) {
       setManualTargetUrl(reportUrl(report));
     }

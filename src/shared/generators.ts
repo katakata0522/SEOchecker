@@ -12,7 +12,7 @@ import type {
   ReportDiff,
   ReportSeoDiff,
 } from './types.ts';
-import { botPolicyNote, formatBotCount, getBlockedSearchBots, robotsEvidenceNote } from './robotsParser.ts';
+import { botPolicyNote, formatBotCount, getBlockedSearchBots, redirectCrawlIssue, robotsEvidenceNote } from './robotsParser.ts';
 
 export async function copyTextToClipboard(text: string): Promise<boolean> {
   try {
@@ -70,7 +70,10 @@ export function buildPlainSummary(report: InspectionReport): PlainSummary {
     (c) => c.priority === 'recommended' && (c.status === 'warn' || c.status === 'fail')
   );
   const blockedSearch = getBlockedSearchBots(report.robots);
-  const notes: string[] = [];
+  const route = redirectCrawlIssue(report.redirectChain);
+  const notes: string[] = route ? [route.detail] : [];
+  const sitemapInvalid = assetState(report.sitemap, report.isManual) === 'invalid';
+  const canonicalConflict = recommendedHints.find(c => c.id === 'canonical' && c.status === 'fail');
   if (report.robots.summary.searchAllowed === null) {
     notes.push(robotsEvidenceNote(report.robots, report.isManual));
   }
@@ -78,13 +81,13 @@ export function buildPlainSummary(report: InspectionReport): PlainSummary {
     notes.push(report.htmlUnavailableReason || report.wafNotice || 'HTMLは未計測です。');
   }
 
-  if (criticalFails.length > 0 || blockedSearch.length > 0) {
+  if (criticalFails.length > 0 || blockedSearch.length > 0 || route?.blocked) {
     const shortSeoLabel = (id: string, fallback: string): string => {
       switch (id) {
         case 'https':
           return 'HTTPS対応';
         case 'indexability':
-          return '検索拒否(noindex)設定';
+          return '検索登録・掲載の制限';
         case 'title':
           return 'ページタイトル';
         case 'h1':
@@ -119,23 +122,34 @@ export function buildPlainSummary(report: InspectionReport): PlainSummary {
     if (blockedSearch.length > 0) {
       reasons.unshift(`${blockedSearch.map((b) => b.userAgent).join('・')} の巡回が、このURLで拒否されています`);
     }
+    let headline = 'SEOの基本項目に要対応の箇所があります';
+    if (criticalFails.some(c => c.expiredForGoogle)) headline = 'Googleの検索結果への掲載期限が過ぎています';
+    else if (route?.blocked) headline = route.headline;
+    else if (blockedSearch.length) headline = '検索ボットの巡回を制限する設定があります';
     return {
       tone: 'fail',
-      headline: blockedSearch.length ? '検索ボットの巡回を制限する設定があります' : 'SEOの基本項目に要対応の箇所があります',
-      detail: [reasons.join('。') + '。', ...notes].join(' '),
+      headline,
+      detail: [...reasons, ...notes].join('。 '),
     };
   }
 
+  if (canonicalConflict) {
+    return { tone: 'fail', headline: '正規URLの指定が競合しています', detail: [canonicalConflict.observed, ...notes].join('。') };
+  }
   if (notes.length > 0) {
     const hintCount = criticalWarns.length + recommendedHints.length;
     if (hintCount) notes.push(`HTMLの確認項目は${hintCount}件です。`);
     return {
-      tone: hintCount ? 'warn' : 'info',
-      headline: report.robots.summary.searchAllowed === null ? '検索ボットの巡回可否は判定不能です' : 'HTMLは未計測です',
+      tone: hintCount || route ? 'warn' : 'info',
+      headline: route ? route.headline : report.robots.summary.searchAllowed === null ? '検索ボットの巡回可否は判定不能です' : 'HTMLは未計測です',
       detail: notes.join(' '),
     };
   }
 
+  if (sitemapInvalid) {
+    return { tone: 'warn', headline: 'サイトマップの形式を確認してください',
+      detail: report.sitemap.url + ' から取得した内容をサイトマップとして読み取れませんでした。' };
+  }
   if (criticalWarns.length > 0 || recommendedHints.length > 0) {
     const hintParts: string[] = [];
     if (criticalWarns.length > 0) hintParts.push(`基本項目で確認推奨 ${criticalWarns.length}件`);
@@ -563,12 +577,12 @@ export function generateHandoffMemo(report: InspectionReport): string {
   const criticalIssues = htmlUnavailable
     ? []
     : report.seoChecks.filter(
-        (c) => c.priority === 'critical' && (c.status === 'fail' || c.status === 'warn')
+        (c) => c.status === 'fail' || c.priority === 'critical' && c.status === 'warn'
       );
   const recommendedHints = htmlUnavailable
     ? []
     : report.seoChecks.filter(
-        (c) => c.priority === 'recommended' && (c.status === 'fail' || c.status === 'warn')
+        (c) => c.priority === 'recommended' && c.status === 'warn'
       );
 
   const lines: string[] = [
@@ -580,8 +594,12 @@ export function generateHandoffMemo(report: InspectionReport): string {
   ];
 
   if (!isCurrentReport(report)) return [...lines, historicalNote].join('\n');
-  if (blockedSearch.length > 0 || criticalIssues.length > 0 || report.robots.summary.searchAllowed === null) {
+  const route = redirectCrawlIssue(report.redirectChain);
+  const sitemapInvalid = report.sitemap.state === 'invalid';
+  if (route || sitemapInvalid || blockedSearch.length > 0 || criticalIssues.length > 0 || report.robots.summary.searchAllowed === null) {
     lines.push('■ 優先して確認・相談したい項目');
+    if (route) lines.push('- ' + route.detail);
+    if (sitemapInvalid) lines.push('- サイトマップの形式を確認してください。対象：' + report.sitemap.url);
     if (report.robots.summary.searchAllowed === null) {
       lines.push(`- 判定不能：${robotsEvidenceNote(report.robots, report.isManual)}`);
     }

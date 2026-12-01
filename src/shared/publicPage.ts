@@ -20,7 +20,7 @@ export function renderPublicPage(template: string, origin: string, guide?: BotDe
       ['役割', guide.whatIsIt], ['取得と利用の仕組み', guide.howItWorksPlain],
       ['許可を指定した場合', guide.whatHappensIfAllowed], ['拒否を指定した場合', guide.whatHappensIfBlocked],
     ]) main.append($('<h2>').text(heading), $('<p>').text(content));
-    main.append($('<h2>').text('設定例'), $('<pre>').text(guide.robotsAllowSnippet), $('<pre>').text(guide.robotsDisallowSnippet));
+    main.append($('<h2>').text('新規ファイル用の設定例'), $('<p>').text('既存ファイルを編集する場合は全文を入力し、共通の除外と個別の例外を引き継いでください。'), $('<pre>').text(guide.robotsAllowSnippet), $('<pre>').text(guide.robotsDisallowSnippet));
     main.append($('<a>').attr('href', guide.officialDocUrl).text(guide.officialDocTitle));
     $('#root').empty().append(main);
   } else {

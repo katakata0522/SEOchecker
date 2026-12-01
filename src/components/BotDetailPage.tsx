@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { getAllMergedBotGuides, getBotGuideHref, type MergedBotGuide } from '../shared/botGuides';
 import { copyTextToClipboard } from '../shared/generators';
+import { extractWildcardDisallowPaths, generateRobotsTxt, parseRobotsTxt } from '../shared/robotsParser';
 import { safeExternalHref } from '../shared/urlSecurity';
 import { RichGlossaryText, TermTooltip } from './TermTooltip';
 
@@ -34,6 +35,7 @@ export function BotDetailPage({
   const [snippetMode, setSnippetMode] = useState<'allow' | 'disallow'>(
     guide.defaultPolicyBadge === 'block-if-no-training' ? 'disallow' : 'allow'
   );
+  const [source, setSource] = useState('');
   const [copied, setCopied] = useState(false);
 
   const allBots = getAllMergedBotGuides();
@@ -41,8 +43,11 @@ export function BotDetailPage({
   const prevBot = currentIndex > 0 ? allBots[currentIndex - 1] : null;
   const nextBot = currentIndex >= 0 && currentIndex < allBots.length - 1 ? allBots[currentIndex + 1] : null;
 
-  const activeSnippet =
-    snippetMode === 'allow' ? guide.robotsAllowSnippet : guide.robotsDisallowSnippet;
+  const activeSnippet = source.trim()
+    ? generateRobotsTxt({ preset: 'custom', existingText: source,
+        disallowPaths: extractWildcardDisallowPaths(source), sitemapUrl: parseRobotsTxt(source).sitemaps[0] ?? '',
+        botPolicies: { [definition.userAgent]: snippetMode }, includeComments: false })
+    : snippetMode === 'allow' ? guide.robotsAllowSnippet : guide.robotsDisallowSnippet;
   const safeOfficialUrl = safeExternalHref(guide.officialDocUrl);
 
   const handleCopySnippet = async () => {
@@ -294,10 +299,10 @@ export function BotDetailPage({
           <div className="rounded-xl border border-slate-200/90 bg-white p-5 space-y-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
             <div>
               <h2 className="text-[14px] font-bold text-slate-900">
-                <TermTooltip termId="robots-txt">robots.txt</TermTooltip> の書き方（単体例）
+                <TermTooltip termId="robots-txt">robots.txt</TermTooltip> の設定
               </h2>
               <p className="mt-1 text-xs leading-relaxed text-slate-500">
-                既存の robots.txt に追記するときの基本記述です。
+                既存ファイルを編集するときは全文を入力してください。共通の除外と許可例外を読み込みます。
               </p>
             </div>
 
@@ -330,6 +335,11 @@ export function BotDetailPage({
               </button>
             </div>
 
+            <label className="block text-xs font-semibold text-slate-700">既存の robots.txt（新規作成時は空欄）
+              <textarea rows={3} value={source} onChange={e => setSource(e.target.value)}
+                className="mt-1.5 block w-full rounded-lg border border-slate-300 p-2 font-mono text-xs" />
+            </label>
+            <p className="text-xs text-slate-600">{source.trim() ? '編集後のファイル全文です。元ファイルとの差分を確認してください。' : '新規ファイル用の例です。'}</p>
             <pre className="overflow-x-auto rounded-lg bg-slate-900 px-4 py-3.5 font-mono text-xs leading-[1.7] text-slate-100">
               {activeSnippet}
             </pre>
@@ -339,7 +349,7 @@ export function BotDetailPage({
                 ? '※ 公式仕様上、Perplexity-User は原則として robots.txt を無視します。非公開ページは必ずログイン認証等で保護してください。'
                 : definition.userAgent === 'ChatGPT-User'
                   ? '※ ユーザー操作の代行ボットのため、通常の巡回ボットと同様に robots.txt が適用されない場合があります。非公開ページは認証で保護してください。'
-                  : '※ 何も書かないボットは既定で「許可」になります。変更が反映されるまで最大24時間ほどかかる場合があります。'}
+                  : '※ 専用指定がない場合は共通のルールが適用されます。変更の反映時期はボットと取得状況によって異なります。'}
             </p>
 
             <div className="flex flex-col gap-2">

@@ -47,6 +47,8 @@ export function ShareReportModal({
   const [snapshotUrl, setSnapshotUrl] = useState<string>('');
   const [snapshotLoading, setSnapshotLoading] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
+  const [snapshotError, setSnapshotError] = useState('');
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
   const urlInputRef = useRef<HTMLInputElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
 
@@ -56,8 +58,8 @@ export function ShareReportModal({
       : 'https://crawllens.example/';
 
   const liveUrl = useMemo(
-    () => (canUseLiveLink ? buildLiveReinspectShareUrl(baseOriginAndPath, report.finalUrl) : ''),
-    [baseOriginAndPath, canUseLiveLink, report.finalUrl]
+    () => (canUseLiveLink ? buildLiveReinspectShareUrl(baseOriginAndPath, report.inputUrl || report.finalUrl) : ''),
+    [baseOriginAndPath, canUseLiveLink, report.inputUrl, report.finalUrl]
   );
 
   // Build compressed stateless snapshot URL whenever modal opens for a report
@@ -67,11 +69,16 @@ export function ShareReportModal({
     setShareMode('snapshot');
     setFeedback(null);
     setSnapshotLoading(true);
+    setSnapshotUrl('');
+    setSnapshotError('');
 
     void buildSnapshotShareUrl(baseOriginAndPath, report).then(({ url }) => {
       if (cancelled) return;
       setSnapshotUrl(url);
-      setSnapshotLoading(false);
+    }).catch((error: unknown) => {
+      if (!cancelled) setSnapshotError(error instanceof RangeError ? error.message : '共有リンクを作成できませんでした。PDFまたはMarkdownで共有できます。');
+    }).finally(() => {
+      if (!cancelled) setSnapshotLoading(false);
     });
 
     return () => {
@@ -79,16 +86,17 @@ export function ShareReportModal({
     };
   }, [isOpen, baseOriginAndPath, report]);
 
-  // Move keyboard focus inside modal & dismiss on Escape
   useEffect(() => {
-    if (!isOpen) return;
+    const dialog = dialogRef.current;
+    if (!isOpen || !dialog) return;
+    const opener = document.activeElement;
+    dialog.showModal();
     closeBtnRef.current?.focus();
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+    return () => {
+      dialog.close();
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -99,9 +107,9 @@ export function ShareReportModal({
   // for live URLs with long snapshots, use the compact live URL for X/LINE sharing.
   const socialUsesShortLiveUrl =
     shareMode === 'snapshot' && snapshotUrl.length > 1600 && canUseLiveLink;
-  const socialTargetUrl = socialUsesShortLiveUrl ? liveUrl : activeShareUrl || liveUrl;
+  const socialTargetUrl = socialUsesShortLiveUrl ? liveUrl : activeShareUrl;
 
-  const socialLinks = buildSocialShareLinks(report, socialTargetUrl);
+  const socialLinks = buildSocialShareLinks(report, socialTargetUrl, activeShareUrl);
   const supportsWebShare =
     typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
@@ -132,7 +140,7 @@ export function ShareReportModal({
     const text = buildShareSummaryText(report, activeShareUrl || undefined);
     const ok = await copyTextToClipboard(text);
     if (ok) {
-      showFeedback('要約テキストと共有URLをコピーしました');
+      showFeedback(activeShareUrl ? '要約テキストと共有URLをコピーしました' : '要約テキストをコピーしました');
     } else {
       showFeedback('クリップボードへのコピーに失敗しました。', 'err');
     }
@@ -152,18 +160,22 @@ export function ShareReportModal({
   };
 
   return (
-    <div
-      className="print-hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-3 backdrop-blur-[1px] sm:p-5"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="share-report-modal-title"
+      className="print-hidden m-auto w-[calc(100%-1.5rem)] max-w-xl max-h-[90dvh] overflow-y-auto rounded-xl border border-slate-200 bg-white p-0 shadow-2xl backdrop:bg-slate-900/45"
+      onCancel={(event) => { event.preventDefault(); onClose(); }}
+      onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Tab') return;
+        const elements = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:enabled, a[href], input:enabled, [tabindex="0"]'))
+          .filter(element => element.getClientRects().length > 0);
+        const first = elements[0], last = elements.at(-1);
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+        if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
       }}
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="share-report-modal-title"
-        className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-2xl"
-      >
+      <div>
         {/* Modal Header */}
         <div className="flex items-start justify-between gap-4 border-b border-slate-200/80 px-5 py-4 sm:px-6">
           <div className="min-w-0">
@@ -271,6 +283,7 @@ export function ShareReportModal({
             )}
 
             {shareMode === 'snapshot' && <p className="text-xs leading-relaxed text-slate-600">リンクには診断値と、本文・robots.txt・llms.txtの抜粋が含まれます。</p>}
+            {shareMode === 'snapshot' && snapshotError && <p role="alert" className="text-sm text-amber-900">{snapshotError}</p>}
             <div className="flex flex-col gap-2 sm:flex-row">
               <input
                 ref={urlInputRef}
@@ -319,7 +332,7 @@ export function ShareReportModal({
                 className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
               >
                 <MessageSquareText className="h-3.5 w-3.5 text-[#1D4ED8]" aria-hidden="true" />
-                要約＋URLをコピー
+                {activeShareUrl ? '要約＋URLをコピー' : '要約をコピー'}
               </button>
 
               {supportsWebShare && (
@@ -335,7 +348,8 @@ export function ShareReportModal({
               )}
 
               <a
-                href={socialLinks.mailtoUrl}
+                href={socialTargetUrl && !isSnapshotPending ? socialLinks.mailtoUrl : undefined}
+                    aria-disabled={!socialTargetUrl || isSnapshotPending}
                 className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
               >
                 <Mail className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
@@ -345,7 +359,8 @@ export function ShareReportModal({
               {!report.isManual && (
                 <>
                   <a
-                    href={socialLinks.xUrl}
+                    href={socialTargetUrl && !isSnapshotPending ? socialLinks.xUrl : undefined}
+                    aria-disabled={!socialTargetUrl || isSnapshotPending}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
@@ -355,7 +370,8 @@ export function ShareReportModal({
                   </a>
 
                   <a
-                    href={socialLinks.lineUrl}
+                    href={socialTargetUrl && !isSnapshotPending ? socialLinks.lineUrl : undefined}
+                    aria-disabled={!socialTargetUrl || isSnapshotPending}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
@@ -451,6 +467,6 @@ export function ShareReportModal({
           </div>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

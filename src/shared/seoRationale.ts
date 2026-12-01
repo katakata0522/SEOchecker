@@ -133,12 +133,12 @@ const CITATIONS = {
 // numeric thresholds are editorial choices made by CrawlLens.
 const criteria: Record<string, [string, OfficialCitation[]]> = {
   https: ['URL診断で取得した最終URLの通信方式を確認します。貼り付け時は未計測です。', [CITATIONS.httpsDocs]],
-  indexability: ['noindex と none は指示全体が一致した場合に判定します。個別ボットの指示、画像、本文抜粋はそれぞれ対象を区別します。', [CITATIONS.noindexDocs, CITATIONS.robotsMetaDocs]],
+  indexability: ['noindex と none は指示全体が一致した場合に判定します。診断時点の掲載期限、個別ボットの指示、画像、本文抜粋はそれぞれ対象を区別します。', [CITATIONS.noindexDocs, CITATIONS.robotsMetaDocs]],
   title: ['10〜65文字はCrawlLensの編集目安です。Google が表示する長さは端末の幅などで変わります。', [CITATIONS.titleLinkDocs]],
   h1: ['H1の個数と、文字や代替テキストを持つ見出しを数えます。個数による検索順位の評価は行いません。', [CITATIONS.seoStarterHeadings, CITATIONS.sqegMcOrganization]],
   'no-js-text': ['初期HTMLから重複と非表示要素を除いて数えます。120文字はCrawlLensの目安です。外部CSSや各社の実際の描画は未計測です。', [CITATIONS.jsSeoDocs, CITATIONS.sqegMainContent]],
   description: ['50〜170文字はCrawlLensの編集目安です。実際の抜粋はページ本文や端末幅によって変わります。', [CITATIONS.snippetDocs]],
-  canonical: ['宣言の有無と診断URLとの一致を確認します。末尾のスラッシュやクエリも比較します。', [CITATIONS.canonicalDocs]],
+  canonical: ['headとHTTP Linkの宣言位置・指定先の一致、複数の宣言の競合を確認します。末尾のスラッシュやクエリも比較します。', [CITATIONS.canonicalDocs]],
   'lang-viewport': ['lang の宣言と端末幅の viewport 指定を個別に確認します。画面レイアウトや言語の適切さは個別に確認してください。', [CITATIONS.htmlLangSpec, CITATIONS.mobileFirstDocs]],
   ogp: ['Open Graph の基本4項目を調べます。説明文は任意で、共有先でのカード表示は各サービスが決めます。', [CITATIONS.ogpSpec]],
   'structured-data': ['JSON-LDの構文・Schema.orgの型を確認し、Microdata・RDFaの記述も別に表示します。型別の必須属性や拡張表示の適格性は未検証です。', [CITATIONS.structuredDataDocs]],

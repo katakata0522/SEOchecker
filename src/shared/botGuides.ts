@@ -38,8 +38,8 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
           'Googleの検索巡回と、検索以外の生成AI製品での利用には別々の設定があります。',
       },
     ],
-    robotsAllowSnippet: 'User-agent: Googlebot\nAllow: /',
-    robotsDisallowSnippet: 'User-agent: Googlebot\nDisallow: /private/',
+    robotsAllowSnippet: '# Googlebot は共通の設定を引き継ぎます。専用の許可グループを追加する必要はありません。',
+    robotsDisallowSnippet: 'User-agent: Googlebot\nDisallow: /',
     relatedConfusions: [
       {
         targetUserAgent: 'Google-Extended',
@@ -95,7 +95,7 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
           '公開トップページは許可しつつ、検索に載せたくない管理画面URLだけを個別に除外します。',
       },
     ],
-    robotsAllowSnippet: 'User-agent: Bingbot\nAllow: /',
+    robotsAllowSnippet: '# Bingbot は共通の設定を引き継ぎます。専用の許可グループを追加する必要はありません。',
     robotsDisallowSnippet: 'User-agent: Bingbot\nDisallow: /',
     relatedConfusions: [
       {
@@ -152,7 +152,7 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
           '出典リンク付きの検索露出も不要であれば明示的に拒否できます。なお、設定変更がOpenAI側に反映されるまでおよそ24時間かかります。',
       },
     ],
-    robotsAllowSnippet: 'User-agent: OAI-SearchBot\nAllow: /',
+    robotsAllowSnippet: '# OAI-SearchBot は共通の設定を引き継ぎます。専用の許可グループを追加する必要はありません。',
     robotsDisallowSnippet: 'User-agent: OAI-SearchBot\nDisallow: /',
     relatedConfusions: [
       {
@@ -209,7 +209,7 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
           '検索インデックスに載せたくない場合は明示的に Disallow を書いておきます。',
       },
     ],
-    robotsAllowSnippet: 'User-agent: PerplexityBot\nAllow: /',
+    robotsAllowSnippet: '# PerplexityBot は共通の設定を引き継ぎます。専用の許可グループを追加する必要はありません。',
     robotsDisallowSnippet: 'User-agent: PerplexityBot\nDisallow: /',
     relatedConfusions: [
       {
@@ -266,7 +266,7 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
           '検索用・学習用ともに止めたい場合は、Claude-SearchBot と ClaudeBot の両方に Disallow を書きます。',
       },
     ],
-    robotsAllowSnippet: 'User-agent: Claude-SearchBot\nAllow: /',
+    robotsAllowSnippet: '# Claude-SearchBot は共通の設定を引き継ぎます。専用の許可グループを追加する必要はありません。',
     robotsDisallowSnippet: 'User-agent: Claude-SearchBot\nDisallow: /',
     relatedConfusions: [
       {
@@ -322,7 +322,7 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
           'ユーザー代行型のボットは robots.txt だけでは防ぎきれないケースがあります。非公開ページは認証壁で守るのが鉄則です。',
       },
     ],
-    robotsAllowSnippet: 'User-agent: ChatGPT-User\nAllow: /',
+    robotsAllowSnippet: '# ChatGPT-User は共通の設定を引き継ぎます。専用の許可グループを追加する必要はありません。',
     robotsDisallowSnippet: 'User-agent: ChatGPT-User\nDisallow: /',
     relatedConfusions: [
       {
@@ -378,7 +378,7 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
           'Anthropicは Claude-User も robots.txt で個別に制御できると案内しているため、方針上制限したい場合は明記します（機密ページは必ず認証も併用してください）。',
       },
     ],
-    robotsAllowSnippet: 'User-agent: Claude-User\nAllow: /',
+    robotsAllowSnippet: '# Claude-User は共通の設定を引き継ぎます。専用の許可グループを追加する必要はありません。',
     robotsDisallowSnippet: 'User-agent: Claude-User\nDisallow: /',
     relatedConfusions: [
       {
@@ -434,7 +434,7 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
           'Perplexity-User は原則 robots.txt を無視するため、公開したくない情報は必ず認証壁で保護します（公式IPリストも公開されています）。',
       },
     ],
-    robotsAllowSnippet: 'User-agent: Perplexity-User\nAllow: /',
+    robotsAllowSnippet: '# Perplexity-User は共通の設定を引き継ぎます。専用の許可グループを追加する必要はありません。',
     robotsDisallowSnippet: 'User-agent: Perplexity-User\nDisallow: /',
     relatedConfusions: [
       {
@@ -490,7 +490,7 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
           '自作ライブラリやツールの使い方をAIが知識として知ってくれると、利用者がAIに聞いたときに正しいコードを提案してもらいやすくなります。',
       },
     ],
-    robotsAllowSnippet: 'User-agent: GPTBot\nAllow: /',
+    robotsAllowSnippet: '# GPTBot は共通の設定を引き継ぎます。専用の許可グループを追加する必要はありません。',
     robotsDisallowSnippet: 'User-agent: GPTBot\nDisallow: /',
     relatedConfusions: [
       {
@@ -546,7 +546,7 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
           '公開資料を学習候補として収集することを許可できます。モデルが特定の仕様を学んだかどうかはここでは分かりません。',
       },
     ],
-    robotsAllowSnippet: 'User-agent: ClaudeBot\nAllow: /',
+    robotsAllowSnippet: '# ClaudeBot は共通の設定を引き継ぎます。専用の許可グループを追加する必要はありません。',
     robotsDisallowSnippet: 'User-agent: ClaudeBot\nDisallow: /',
     relatedConfusions: [
       {
@@ -603,7 +603,7 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
           'Google-ExtendedはGeminiアプリが最新Web情報を調べて答える仕組み（グラウンディング）にも関わるため、Gemini経由の露出も欲しい場合は許可を選びます。',
       },
     ],
-    robotsAllowSnippet: 'User-agent: Google-Extended\nAllow: /',
+    robotsAllowSnippet: '# Google-Extended は共通の設定を引き継ぎます。専用の許可グループを追加する必要はありません。',
     robotsDisallowSnippet: 'User-agent: Google-Extended\nDisallow: /',
     relatedConfusions: [
       {
@@ -658,7 +658,7 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
           '公共アーカイブや研究への貢献を重視する場合は許可のままにします。',
       },
     ],
-    robotsAllowSnippet: 'User-agent: CCBot\nAllow: /',
+    robotsAllowSnippet: '# CCBot は共通の設定を引き継ぎます。専用の許可グループを追加する必要はありません。',
     robotsDisallowSnippet: 'User-agent: CCBot\nDisallow: /',
     relatedConfusions: [
       {
@@ -714,7 +714,7 @@ export const BOT_DETAILED_GUIDES: BotDetailedGuide[] = [
           '特別な制限方針がなければ、robots.txt に何も書かなくても問題ありません。',
       },
     ],
-    robotsAllowSnippet: 'User-agent: Applebot-Extended\nAllow: /',
+    robotsAllowSnippet: '# Applebot-Extended は共通の設定を引き継ぎます。専用の許可グループを追加する必要はありません。',
     robotsDisallowSnippet: 'User-agent: Applebot-Extended\nDisallow: /',
     relatedConfusions: [
       {
