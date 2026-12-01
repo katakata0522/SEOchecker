@@ -6,7 +6,7 @@ import type { BotDetailedGuide } from './types.ts';
 export function renderPublicPage(template: string, origin: string, guide?: BotDetailedGuide): string {
   const $ = load(template);
   const { url, title, description } = pageMetadata(origin + '/', guide);
-  $('html').attr('data-site-origin', origin);
+  $('html').attr('data-site-origin', new URL(origin).origin);
   $('title').text(title);
   $('<link rel="canonical">').attr('href', url).appendTo('head');
   $('meta[name="description"], meta[property="og:description"], meta[name="twitter:description"]').attr('content', description);
