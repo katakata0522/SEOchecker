@@ -396,14 +396,14 @@ async function startServer() {
       const robotsIsHtmlFallback =
         robotsRes.found &&
         (robotsRes.contentType.toLowerCase().includes('text/html') ||
-          /^<!doctype html/i.test(robotsRes.body.trim()));
+          /^(?:<!doctype html|<html[\s>])/i.test(robotsRes.body.trim()));
 
       const robots = analyzeRobotsTxt({
         robotsUrl,
         found: robotsRes.found && !robotsIsHtmlFallback,
         httpStatus: robotsRes.status,
         error: robotsIsHtmlFallback
-          ? 'robots.txt がHTMLページを返しています（実質未設置）'
+          ? 'robots.txt のURLからHTMLが返されたため、巡回ルールを確認できませんでした。'
           : robotsRes.error,
         rawText: robotsIsHtmlFallback ? '' : robotsRes.body,
         targetPath,

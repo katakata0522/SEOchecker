@@ -7,6 +7,7 @@ import {
 } from './urlSecurity.ts';
 import {
   analyzeRobotsTxt,
+  summarizeRobotsAccess,
   BOT_DEFINITIONS,
   extractWildcardDisallowPaths,
   generateRobotsTxt,
@@ -990,7 +991,7 @@ test('reportShare builds clean PDF filenames, roundtrips compressed snapshot URL
   assert.ok(links.lineUrl.startsWith('https://social-plugins.line.me/lineit/share?'));
   assert.ok(links.mailtoUrl.startsWith('mailto:?subject='));
 
-  // 5. Markdown export parity: bot statuses (許可 / 許可（記載なし） / 拒否), mainContentCharCount, and offline manual label
+  // 5. Markdown export parity: bot statuses, mainContentCharCount, and processing method.
   const blockedMd = generateInspectionMarkdown(SAMPLE_REPORTS['blocked-spa']);
   assert.ok(blockedMd.includes('初期HTMLメイン本文**: 0文字（ページ全体 32文字）'));
   assert.ok(blockedMd.includes('| 拒否 |'));
@@ -1008,9 +1009,64 @@ test('reportShare builds clean PDF filenames, roundtrips compressed snapshot URL
     },
   };
   const manualMd = generateInspectionMarkdown(manualWithUnspecifiedBot);
-  assert.ok(manualMd.includes('コード貼り付け検証（オフライン解析）'));
+  assert.ok(manualMd.includes('貼り付けたコードをCrawlLensサーバーで解析'));
   assert.equal(manualMd.includes('HTTPステータス:'), false);
   assert.ok(manualMd.includes('| 許可（記載なし） |'));
+});
+
+test('traditional search restrictions reach the verdict, priorities, memo and exports', () => {
+  for (const agents of [['Googlebot'], ['Bingbot'], ['Googlebot', 'Bingbot']]) {
+    const robots = analyzeRobotsTxt({
+      robotsUrl: 'https://example.com/robots.txt', found: true, httpStatus: 200, error: null,
+      rawText: agents.map(agent => `User-agent: ${agent}`).join('\n') + '\nDisallow: /',
+      targetPath: '/article',
+    });
+    const report = { ...SAMPLE_REPORTS.healthy, robots };
+    assert.equal(robots.summary.searchAllowed, 2 - agents.length);
+    assert.equal(robots.summary.aiSearchAllowed, 3);
+    assert.equal(buildPlainSummary(report).tone, 'fail');
+    assert.equal(buildPlainSummary({ ...report, htmlUnavailable: true }).tone, 'fail');
+    assert.equal(buildPriorityActions(report)[0].id, 'robots-search');
+    assert.equal(recommendGeneratorTab(report).tab, 'robots');
+    for (const agent of agents) {
+      assert.ok(buildPlainSummary(report).detail.includes(agent));
+      assert.ok(generateHandoffMemo(report).includes(agent));
+    }
+    assert.match(generateInspectionMarkdown(report), /従来検索ボット許可/);
+    assert.match(buildShareSummaryText(report), /従来検索ボット許可/);
+  }
+});
+
+test('missing files permit crawling while unreadable or omitted rules remain unknown throughout reports', () => {
+  for (const httpStatus of [404, 410, 403, 429, 500, 503, 200, null]) {
+    const robots = analyzeRobotsTxt({
+      robotsUrl: 'https://example.com/robots.txt', found: false, httpStatus,
+      error: httpStatus === null ? 'timeout' : null, rawText: '', targetPath: '/',
+    });
+    const report = { ...SAMPLE_REPORTS.healthy, robots };
+    if (httpStatus === 404 || httpStatus === 410) {
+      assert.equal(robots.summary.searchAllowed, 2);
+      assert.equal(robots.summary.aiSearchAllowed, 3);
+      assert.equal(buildPlainSummary(report).tone, 'ok');
+      continue;
+    }
+    assert.equal(robots.summary.searchAllowed, null);
+    assert.equal(robots.summary.aiSearchAllowed, null);
+    assert.equal(robots.summary.aiUserAllowed, null);
+    assert.equal(robots.summary.aiTrainingBlocked, null);
+    assert.equal(robots.summary.hasAccidentalAiSearchBlock, false);
+    assert.ok(robots.bots.every(bot => bot.status === 'unknown' && bot.matchedRule === null));
+    assert.equal(buildPlainSummary(report).tone, 'info');
+    assert.match(buildPlainSummary(report).headline, /判定不能/);
+    assert.match(buildPlainSummary({ ...report, isManual: true }).detail, /未入力/);
+    assert.equal(buildPriorityActions(report)[0].id, 'robots-unknown');
+    assert.match(generateInspectionMarkdown(report), /従来検索ボット許可\*\*: 判定不能/);
+    assert.match(buildShareSummaryText(report), /AI検索ボット許可: 判定不能/);
+    assert.match(generateHandoffMemo(report), /判定不能/);
+    assert.equal(compareReports(SAMPLE_REPORTS['blocked-spa'], report).botChanges.length, 0);
+    const legacy = { ...SAMPLE_REPORTS.healthy.robots, found: false, httpStatus };
+    assert.deepEqual(summarizeRobotsAccess(legacy).summary, robots.summary);
+  }
 });
 
 

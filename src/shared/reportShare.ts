@@ -1,4 +1,5 @@
 import { buildPlainSummary } from './generators';
+import { formatBotCount } from './robotsParser.ts';
 import type { InspectionReport } from './types';
 
 const SHARE_HASH_PREFIX = '#share=';
@@ -232,7 +233,8 @@ export function buildShareSummaryText(report: InspectionReport, shareUrl?: strin
         ? '未計測（HTML取得制限）'
         : `${report.seoSummary.criticalPass}/${report.seoSummary.criticalTotal}`
     }`,
-    `・AI検索ボット許可: ${report.robots.summary.aiSearchAllowed}/${report.robots.summary.aiSearchTotal}種`,
+    `・従来検索ボット許可: ${formatBotCount(report.robots.summary.searchAllowed, report.robots.summary.searchTotal, '種')}`,
+    `・AI検索ボット許可: ${formatBotCount(report.robots.summary.aiSearchAllowed, report.robots.summary.aiSearchTotal, '種')}`,
     `・初期HTMLメイン本文: ${htmlUnavailable ? '未計測' : `${mainChars.toLocaleString('ja-JP')}文字`}`,
   ];
   if (shareUrl) {

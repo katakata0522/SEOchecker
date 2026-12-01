@@ -4,6 +4,7 @@ import type {
   InspectionReport,
   SeoCheckItem,
 } from './types';
+import { robotsEvidenceNote } from './robotsParser.ts';
 
 export type PriorityImpact = 'high' | 'medium';
 
@@ -204,6 +205,20 @@ export function buildPriorityActions(report: InspectionReport): PriorityActionIt
   const htmlUnavailable = Boolean(report.htmlUnavailable || report.wafBlocked);
   const findCheck = (id: string) => report.seoChecks.find((c) => c.id === id);
 
+  if (report.robots.summary.searchAllowed === null) {
+    candidates.push({
+      id: 'robots-unknown',
+      score: 94,
+      severity: 'warn',
+      impact: 'medium',
+      impactLabel: '要確認',
+      title: report.isManual ? 'robots.txt を入力して巡回設定を確認する' : 'robots.txt の応答を確認して再診断する',
+      summary: robotsEvidenceNote(report.robots, report.isManual),
+      targetAnchor: '#section-robots',
+      actionLabel: '判定の詳細を見る',
+    });
+  }
+
   // 1. Accidental AI search bot block in robots.txt (always checked even when HTML unavailable)
   if (report.robots.summary.hasAccidentalAiSearchBlock) {
     const blockedNames = report.robots.bots
@@ -234,8 +249,8 @@ export function buildPriorityActions(report: InspectionReport): PriorityActionIt
       severity: 'fail',
       impact: 'high',
       impactLabel: '影響度：高',
-      title: `検索エンジンボット（${blockedSearchBots.map((b) => b.userAgent).join('・')}）の拒否を解除する`,
-      summary: 'GoogleやBingの巡回が拒否されており、通常の検索結果に表示されなくなります。',
+      title: `${blockedSearchBots.map((b) => b.userAgent).join('・')} の巡回制限を確認する`,
+      summary: 'このページを巡回させたい場合は、該当するルールを見直してください。巡回を拒否していても、外部リンクなどを通じてURLが検索結果に載る場合があります。',
       targetAnchor: '#section-robots',
       generatorTab: 'robots',
       actionLabel: 'robots.txt を修正',

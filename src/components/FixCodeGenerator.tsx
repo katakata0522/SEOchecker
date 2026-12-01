@@ -1279,7 +1279,7 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
         </div>
 
         {/* Right: Sticky Line-Numbered Live Code Preview & Deployment Guide */}
-        <div className="space-y-4 lg:col-span-6 lg:sticky lg:top-20 lg:self-start">
+        <div className="min-w-0 space-y-4 lg:col-span-6 lg:sticky lg:top-20 lg:self-start">
           <div className="flex flex-col overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
             <div className="flex items-center justify-between gap-2 border-b border-slate-200/80 px-5 py-3.5">
               <div className="min-w-0">
@@ -1332,7 +1332,12 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
               </div>
             </div>
 
-            <div className="max-h-[calc(100vh-340px)] min-h-[340px] overflow-auto bg-[#0F172A] py-4 font-mono text-xs leading-relaxed text-slate-100">
+            <div
+              role="region"
+              aria-label={`${activeFilename} のコード`}
+              tabIndex={0}
+              className="max-h-[calc(100vh-340px)] min-h-[340px] overflow-auto bg-[#122238] py-4 font-mono text-[13px] leading-[1.85] text-slate-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-300"
+            >
               <table className="w-full border-collapse">
                 <tbody>
                   {codeLines.map((line, i) => {
@@ -1340,11 +1345,11 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
                     const isComment = tab !== 'spa' && line.trim().startsWith('#');
                     return (
                       <tr key={i} className="hover:bg-white/[0.03]">
-                        <td className="w-10 select-none pl-4 pr-3 text-right align-top text-[11px] tabular-nums text-slate-500">
+                        <td aria-hidden="true" className="w-10 select-none border-r border-slate-600/70 pl-3 pr-2 text-right align-top text-[12px] tabular-nums text-slate-300">
                           {i + 1}
                         </td>
                         <td
-                          className={`pr-5 ${
+                          className={`pl-3 pr-5 ${
                             tab === 'spa' ? 'whitespace-pre-wrap break-words' : 'whitespace-pre'
                           } ${
                             isHeading

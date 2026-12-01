@@ -1,6 +1,6 @@
 export type BotRole = 'search' | 'ai-search' | 'ai-user' | 'ai-training';
 
-export type BotAccessStatus = 'allowed' | 'blocked' | 'unspecified';
+export type BotAccessStatus = 'allowed' | 'blocked' | 'unspecified' | 'unknown';
 
 export type CheckSeverity = 'pass' | 'warn' | 'fail' | 'info';
 
@@ -71,13 +71,13 @@ export interface RobotsAnalysis {
   sitemaps: string[];
   bots: BotAccessResult[];
   summary: {
-    searchAllowed: number;
+    searchAllowed: number | null;
     searchTotal: number;
-    aiSearchAllowed: number;
+    aiSearchAllowed: number | null;
     aiSearchTotal: number;
-    aiUserAllowed: number;
+    aiUserAllowed: number | null;
     aiUserTotal: number;
-    aiTrainingBlocked: number;
+    aiTrainingBlocked: number | null;
     aiTrainingTotal: number;
     hasAccidentalAiSearchBlock: boolean;
   };
@@ -277,7 +277,7 @@ export interface HistoryEntry {
   seoPass: number;
   seoTotal: number;
   criticalIssues?: number;
-  aiSearchAllowed: number;
+  aiSearchAllowed: number | null;
   aiSearchTotal: number;
   llmsFound: boolean;
   jsonLdCount: number;

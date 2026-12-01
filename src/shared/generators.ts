@@ -10,6 +10,7 @@ import type {
   ReportDiff,
   ReportSeoDiff,
 } from './types.ts';
+import { formatBotCount, getBlockedSearchBots, robotsEvidenceNote } from './robotsParser.ts';
 
 export async function copyTextToClipboard(text: string): Promise<boolean> {
   try {
@@ -54,31 +55,27 @@ export function downloadTextFile(
 }
 
 export function buildPlainSummary(report: InspectionReport): PlainSummary {
-  if (report.htmlUnavailable || report.wafBlocked) {
-    return {
-      tone: 'info',
-      headline: 'HTML本文は取得制限（または非HTML応答）のため未計測です',
-      detail:
-        report.htmlUnavailableReason ??
-        report.wafNotice ??
-        'HTML項目の採点はスキップしました。ドメイン単位の robots.txt・llms.txt の設定状況は下記で確認できます。',
-    };
-  }
-
-  const criticalFails = report.seoChecks.filter(
+  const htmlUnavailable = report.htmlUnavailable || report.wafBlocked;
+  const checks = htmlUnavailable ? [] : report.seoChecks;
+  const criticalFails = checks.filter(
     (c) => c.priority === 'critical' && c.status === 'fail'
   );
-  const criticalWarns = report.seoChecks.filter(
+  const criticalWarns = checks.filter(
     (c) => c.priority === 'critical' && c.status === 'warn'
   );
-  const recommendedHints = report.seoChecks.filter(
+  const recommendedHints = checks.filter(
     (c) => c.priority === 'recommended' && (c.status === 'warn' || c.status === 'fail')
   );
-  const blockedAiSearch = report.robots.bots.filter(
-    (b) => b.role === 'ai-search' && b.status === 'blocked'
-  );
+  const blockedSearch = getBlockedSearchBots(report.robots);
+  const notes: string[] = [];
+  if (report.robots.summary.searchAllowed === null) {
+    notes.push(robotsEvidenceNote(report.robots, report.isManual));
+  }
+  if (htmlUnavailable) {
+    notes.push(report.htmlUnavailableReason || report.wafNotice || 'HTMLは未計測です。');
+  }
 
-  if (criticalFails.length > 0 || blockedAiSearch.length > 0) {
+  if (criticalFails.length > 0 || blockedSearch.length > 0) {
     const shortSeoLabel = (id: string, fallback: string): string => {
       switch (id) {
         case 'https':
@@ -116,17 +113,23 @@ export function buildPlainSummary(report: InspectionReport): PlainSummary {
       }
       reasons.push(`必須の基本チェックで${parts.join('・')}`);
     }
-    if (blockedAiSearch.length > 0) {
-      reasons.push(
-        `AI検索・引用ボットが${blockedAiSearch.length}種拒否設定（${blockedAiSearch
-          .map((b) => b.name)
-          .join('・')}）`
-      );
+    if (blockedSearch.length > 0) {
+      reasons.unshift(`${blockedSearch.map((b) => b.userAgent).join('・')} の巡回が、このURLで拒否されています`);
     }
     return {
       tone: 'fail',
-      headline: '優先して確認したい技術ポイントが見つかりました',
-      detail: `${reasons.join('、')}。まずはこれらの設定が意図どおりか確認してみてください。`,
+      headline: blockedSearch.length ? '検索ボットの巡回を制限する設定があります' : 'SEOの基本項目に要対応の箇所があります',
+      detail: [reasons.join('。') + '。', ...notes].join(' '),
+    };
+  }
+
+  if (notes.length > 0) {
+    const hintCount = criticalWarns.length + recommendedHints.length;
+    if (hintCount) notes.push(`HTMLの確認項目は${hintCount}件です。`);
+    return {
+      tone: hintCount ? 'warn' : 'info',
+      headline: report.robots.summary.searchAllowed === null ? '検索ボットの巡回可否は判定不能です' : 'HTMLは未計測です',
+      detail: notes.join(' '),
     };
   }
 
@@ -136,16 +139,15 @@ export function buildPlainSummary(report: InspectionReport): PlainSummary {
     if (recommendedHints.length > 0) hintParts.push(`推奨・加点 ${recommendedHints.length}件`);
     return {
       tone: 'warn',
-      headline: '致命的なブロックや必須エラーは見つかりませんでした',
-      detail: `検索・AIボットから読み取れる基本状態は整っています。余裕があれば${hintParts.join('・')}を見直すとさらに親切です。`,
+      headline: '検索ボットの巡回は許可されています。HTMLに確認項目があります',
+      detail: `${hintParts.join('・')}。各項目の設定値と判定理由を確認できます。`,
     };
   }
 
   return {
     tone: 'ok',
-    headline: '必須の基本項目・推奨チェック・AI検索ボット許可がすべて良好です',
-    detail:
-      '従来検索・AI検索ボットの両方から技術的に読み取りやすい構成になっています。',
+    headline: '検索ボットの巡回は許可され、SEOの基本項目も良好です',
+    detail: 'このURLへの巡回を制限する設定は見つかりませんでした。確認したHTML項目はすべて合格です。',
   };
 }
 
@@ -153,11 +155,12 @@ export function recommendGeneratorTab(report: InspectionReport): {
   tab: GeneratorTabId;
   reason: string;
 } {
-  if (report.robots.summary.hasAccidentalAiSearchBlock || !report.robots.found) {
+  const searchBlocked = getBlockedSearchBots(report.robots).length > 0;
+  if (searchBlocked || (!report.robots.found && report.robots.summary.searchAllowed !== null)) {
     return {
       tab: 'robots',
-      reason: report.robots.summary.hasAccidentalAiSearchBlock
-        ? 'AI検索ボットが拒否設定のため、robots.txt 調整タブを開きました。'
+      reason: searchBlocked
+        ? '検索ボットへの巡回制限が見つかったため、robots.txt の設定を表示しています。'
         : 'robots.txt が未設置のため、robots.txt 作成タブを開きました。',
     };
   }
@@ -447,6 +450,7 @@ export function generateInspectionMarkdown(report: InspectionReport): string {
     if (s === 'allowed') return '許可';
     if (s === 'unspecified') return '許可（記載なし）';
     if (s === 'blocked') return '拒否';
+    if (s === 'unknown') return '判定不能';
     return '情報';
   };
   const escapePipe = (val: string) => val.replace(/\|/g, '\\|');
@@ -462,7 +466,7 @@ export function generateInspectionMarkdown(report: InspectionReport): string {
     `- **対象URL**: ${report.finalUrl}`,
     `- **診断日時**: ${new Date(report.inspectedAt).toLocaleString('ja-JP')}`,
     report.isManual
-      ? `- **解析方式**: コード貼り付け検証（オフライン解析）`
+      ? `- **解析方式**: 貼り付けたコードをCrawlLensサーバーで解析`
       : `- **HTTPステータス**: ${report.httpStatus}（応答時間 ${report.responseTimeMs}ms / リダイレクト ${report.redirectCount}回）`,
   ];
 
@@ -478,10 +482,11 @@ export function generateInspectionMarkdown(report: InspectionReport): string {
   }
 
   lines.push(
-    `- **AI検索・引用ボット許可**: ${report.robots.summary.aiSearchAllowed} / ${report.robots.summary.aiSearchTotal}`,
-    `- **ユーザー操作時取得ボット許可**: ${report.robots.summary.aiUserAllowed} / ${report.robots.summary.aiUserTotal}`,
-    `- **AI学習ボット拒否**: ${report.robots.summary.aiTrainingBlocked} / ${report.robots.summary.aiTrainingTotal}`,
-    `- **llms.txt（任意規格）**: ${report.llmsTxt.found ? '設置済' : '未設置'}`,
+    `- **従来検索ボット許可**: ${formatBotCount(report.robots.summary.searchAllowed, report.robots.summary.searchTotal)}`,
+    `- **AI検索・引用ボット許可**: ${formatBotCount(report.robots.summary.aiSearchAllowed, report.robots.summary.aiSearchTotal)}`,
+    `- **ユーザー操作時取得ボット許可**: ${formatBotCount(report.robots.summary.aiUserAllowed, report.robots.summary.aiUserTotal)}`,
+    `- **AI学習ボット拒否**: ${formatBotCount(report.robots.summary.aiTrainingBlocked, report.robots.summary.aiTrainingTotal)}`,
+    `- **llms.txt（任意規格）**: ${report.isManual ? (report.llmsTxt.found ? '入力あり' : '未入力') : report.llmsTxt.found ? '設置済' : '未設置'}`,
     '',
     '## 1. AIクローラー・検索ボット設定（robots.txt）',
     '',
@@ -491,7 +496,7 @@ export function generateInspectionMarkdown(report: InspectionReport): string {
 
   for (const bot of report.robots.bots) {
     lines.push(
-      `| ${escapePipe(bot.name)} | \`${escapePipe(bot.userAgent)}\` | ${escapePipe(bot.roleLabel)} | ${botStatusLabel(bot.status)} | ${escapePipe(bot.matchedRule ?? '記載なし（既定許可）')} |`
+      `| ${escapePipe(bot.name)} | \`${escapePipe(bot.userAgent)}\` | ${escapePipe(bot.roleLabel)} | ${botStatusLabel(bot.status)} | ${escapePipe(bot.matchedRule ?? bot.note)} |`
     );
   }
 
@@ -512,7 +517,9 @@ export function generateInspectionMarkdown(report: InspectionReport): string {
   lines.push(
     '',
     '---',
-    '*本レポートは対象URLの公開HTML・robots.txt・llms.txtから取得した技術的事実の記録であり、検索順位やAI引用を保証するものではありません。*'
+    report.isManual
+      ? '*貼り付けたコードを解析した結果です。対象サイトの配信状況は計測していません。*'
+      : '*本レポートは対象URLの公開HTML・robots.txt・llms.txtから取得した技術的事実の記録であり、検索順位やAI引用を保証するものではありません。*'
   );
 
   return lines.join('\n');
@@ -562,7 +569,7 @@ export function compareReports(
   const botChanges: ReportBotDiff[] = [];
   for (const currBot of current.robots.bots) {
     const prevBot = prevBots.get(currBot.userAgent);
-    if (!prevBot) continue;
+    if (!prevBot || prevBot.status === 'unknown' || currBot.status === 'unknown') continue;
     // Normalize 'unspecified' and 'allowed' difference only when actual status changes
     const prevBlocked = prevBot.status === 'blocked';
     const currBlocked = currBot.status === 'blocked';
@@ -612,9 +619,7 @@ export function compareReports(
 export function generateHandoffMemo(report: InspectionReport): string {
   const summary = buildPlainSummary(report);
   const htmlUnavailable = Boolean(report.htmlUnavailable || report.wafBlocked);
-  const blockedAiSearch = report.robots.bots.filter(
-    (b) => b.role === 'ai-search' && b.status === 'blocked'
-  );
+  const blockedSearch = getBlockedSearchBots(report.robots);
   const criticalIssues = htmlUnavailable
     ? []
     : report.seoChecks.filter(
@@ -634,13 +639,16 @@ export function generateHandoffMemo(report: InspectionReport): string {
     '',
   ];
 
-  if (blockedAiSearch.length > 0 || criticalIssues.length > 0) {
+  if (blockedSearch.length > 0 || criticalIssues.length > 0 || report.robots.summary.searchAllowed === null) {
     lines.push('■ 優先して確認・相談したい項目');
-    if (blockedAiSearch.length > 0) {
+    if (report.robots.summary.searchAllowed === null) {
+      lines.push(`- 判定不能：${robotsEvidenceNote(report.robots, report.isManual)}`);
+    }
+    if (blockedSearch.length > 0) {
       lines.push(
-        `- robots.txt でAI検索・引用ボット（${blockedAiSearch
+        `- robots.txt で検索ボット（${blockedSearch
           .map((b) => b.userAgent)
-          .join(', ')}）が拒否設定になっています。意図した設定か確認し、検索引用を許可する場合は robots.txt の調整をお願いします。`
+          .join(', ')}）の巡回を拒否しています。このページを巡回させたい場合は、該当するルールを見直してください。`
       );
     }
     for (const item of criticalIssues) {
@@ -671,7 +679,9 @@ export function generateHandoffMemo(report: InspectionReport): string {
   }
 
   lines.push(
-    '※ 公開されているHTML・robots.txt・llms.txtの技術設定のみを確認した結果です（検索順位やAI引用を保証するものではありません）。'
+    report.isManual
+      ? '貼り付けたコードを解析した結果です。対象サイトの配信状況は計測していません。'
+      : '※ 公開されているHTML・robots.txt・llms.txtの技術設定のみを確認した結果です（検索順位やAI引用を保証するものではありません）。'
   );
 
   return lines.join('\n');

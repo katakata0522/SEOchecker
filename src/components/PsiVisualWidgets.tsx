@@ -179,8 +179,8 @@ export function CircularGaugeKpi({
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center leading-none">
           <span
-            className={`font-mono font-bold tabular-nums ${
-              primaryText.length >= 5 ? 'text-[13px]' : 'text-[17px]'
+            className={`font-bold tabular-nums ${
+              unavailable ? 'font-sans text-[12px]' : primaryText.length >= 5 ? 'font-mono text-[13px]' : 'font-mono text-[17px]'
             } ${valueColor}`}
           >
             {primaryText}
