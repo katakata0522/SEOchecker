@@ -3,7 +3,8 @@
 const assert = require('node:assert/strict');
 const {spawnSync} = require('node:child_process');
 const path = require('node:path');
-const prefix = '/crawllens-preview/';
+const prefix = process.argv[2] || '/preview/crawllens/';
+assert.match(prefix, /^\/(?:[a-z0-9-]+\/)+$/);
 const base = 'https://preview.example' + prefix;
 
 function request(route, method='GET', body='') {
@@ -18,6 +19,7 @@ assert.deepEqual(JSON.parse(request('api/health').body), {ok:true});
 const guide = request('?bot=Googlebot');
 assert.equal(guide.status,200);
 assert.ok(guide.body.includes(base+'?bot=googlebot') && guide.body.includes(prefix+'assets/'));
+assert.ok(guide.body.includes(base+'og-image.jpg'));
 assert.ok(guide.body.includes('data-site-origin="https://preview.example"'));
 assert.equal(request('?bot=unknown-guide').status,404);
 assert.equal(request('api/inspect-manual','POST','{').status,400);

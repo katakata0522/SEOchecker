@@ -6,7 +6,7 @@ import {build as bundle} from 'esbuild';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const base = process.argv[2];
-if (!/^\/(?:[a-z0-9-]+\/)+$/.test(base ?? '')) throw new Error('Expected a subdirectory such as /crawllens-preview/');
+if (!/^\/(?:[a-z0-9-]+\/)+$/.test(base ?? '')) throw new Error('Expected a subdirectory such as /preview/crawllens/');
 const out = path.join(root,'build-cgi');
 await viteBuild({root,base});
 await mkdir(path.join(out,'private','dist'), {recursive:true});
