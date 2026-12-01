@@ -292,7 +292,7 @@ export function BotGuideView({
               </li>
               <li>
                 <strong className="text-slate-900">・robots.txt の反映時間と限界：</strong>
-                robots.txt の変更反映には最大24時間ほどかかる場合があり、仕様を守らない悪意あるスクレイパーを強制遮断するセキュリティ機能ではありません。
+                robots.txt の変更が反映される時期はボットと取得状況によって異なり、仕様を守らない悪意あるスクレイパーを強制遮断するセキュリティ機能ではありません。
               </li>
               <li>
                 <strong className="text-slate-900">・WAF保護や非HTML応答の扱い：</strong>

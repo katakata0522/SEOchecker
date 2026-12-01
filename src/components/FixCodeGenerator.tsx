@@ -451,7 +451,7 @@ export function FixCodeGenerator({ seedReport, initialTab }: FixCodeGeneratorPro
               <div className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50/80 px-3.5 py-3 text-[11.5px] leading-relaxed text-slate-600">
                 <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden="true" />
                 <p>
-                  反映には各クローラー側で最大24時間ほどかかる場合があります。なお robots.txt は仕様を守るボットへの意思表示であり、非公開ページの保護には認証やアクセス制御を併用してください。
+                  Googleは通常24時間程度キャッシュします。再取得に失敗すると長引く場合があり、ほかのボットの反映時期は提供元によって異なります。なお robots.txt は仕様を守るボットへの意思表示であり、非公開ページの保護には認証やアクセス制御を併用してください。
                 </p>
               </div>
             </>

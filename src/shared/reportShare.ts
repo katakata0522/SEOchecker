@@ -85,10 +85,13 @@ async function decompressDeflateRaw(input: Uint8Array): Promise<Uint8Array | nul
  * Long raw snippets are trimmed so the share link stays short and reliable across browsers/chat apps.
  */
 function compactReportForShare(report: InspectionReport): InspectionReport {
+  const embeddedImage = /^data:/i.test(report.meta.ogImage?.trim() ?? '');
   return {
     ...report,
+    sharedImageOmitted: embeddedImage || report.sharedImageOmitted,
     meta: {
       ...report.meta,
+      ogImage: embeddedImage ? null : report.meta.ogImage,
       headings: report.meta.headings.slice(0, 20).map((h) => ({
         level: h.level,
         text: h.text.slice(0, 120),
@@ -126,16 +129,12 @@ export async function encodeReportSnapshot(
   const rawBytes = new TextEncoder().encode(payload);
   const compressedBytes = await compressDeflateRaw(rawBytes);
 
-  if (compressedBytes && compressedBytes.length < rawBytes.length) {
-    return {
-      token: `z.${bytesToBase64Url(compressedBytes)}`,
-      compressed: true,
-    };
+  const compressed = compressedBytes !== null && compressedBytes.length < rawBytes.length;
+  const token = compressed ? 'z.' + bytesToBase64Url(compressedBytes) : 'j.' + bytesToBase64Url(rawBytes);
+  if (token.length > MAX_SHARE_TOKEN_LENGTH) {
+    throw new RangeError('診断データが共有リンクの上限を超えました。PDFまたはMarkdownで共有してください。');
   }
-  return {
-    token: `j.${bytesToBase64Url(rawBytes)}`,
-    compressed: false,
-  };
+  return { token, compressed };
 }
 
 /**
@@ -250,7 +249,8 @@ export function buildShareSummaryText(report: InspectionReport, shareUrl?: strin
 
 export function buildSocialShareLinks(
   report: InspectionReport,
-  shareUrl: string
+  shareUrl: string,
+  emailShareUrl = shareUrl
 ): {
   xUrl: string;
   lineUrl: string;
@@ -260,7 +260,7 @@ export function buildSocialShareLinks(
   const shortTitle = (report.meta.title || reportTargetLabel(report)).slice(0, 60);
   const postText = `CrawlLensで「${shortTitle}」のSEO・AI検索クローラー設定を診断しました（${summary.headline}）`;
   const emailSubject = `【SEO・AIクローラー診断結果】${shortTitle}`;
-  const emailBody = buildShareSummaryText(report, shareUrl);
+  const emailBody = buildShareSummaryText(report, emailShareUrl);
 
   return {
     xUrl: `https://x.com/intent/tweet?text=${encodeURIComponent(postText)}&url=${encodeURIComponent(shareUrl)}`,

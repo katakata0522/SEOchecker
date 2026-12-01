@@ -93,6 +93,7 @@ export interface SeoCheckItem {
   status: CheckSeverity;
   observed: string;
   guidance: string;
+  expiredForGoogle?: boolean;
 }
 
 export interface OfficialCitation {
@@ -245,12 +246,14 @@ export interface ReportDiff {
 export interface RedirectHop {
   url: string;
   status: number;
+  blockedSearchBots?: string[] | null;
 }
 
 export interface InspectionReport {
   id: string;
   analysisVersion?: number;
   isDemo?: boolean;
+  sharedImageOmitted?: boolean;
   isManual?: boolean;
   demoLabel?: string;
   inspectedAt: string;

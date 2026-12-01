@@ -304,7 +304,7 @@ test('llms.txt, sitemap.xml HTML fallback guard, and WAF detection classify resp
     url: 'https://example.com/sitemap.xml',
     found: true,
     httpStatus: 200,
-    rawText: '<?xml version="1.0"?><urlset><url><loc>https://example.com/</loc></url><url><loc>https://example.com/about</loc></url></urlset>',
+    rawText: '<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://example.com/</loc></url><url><loc>https://example.com/about</loc></url></urlset>',
     source: 'robots.txt',
   });
   assert.equal(sitemap.found, true);
@@ -844,7 +844,7 @@ test('structured data and meta generators output only supplied dates, authors, p
 test('optional asset errors, indexes and legacy snapshots keep their evidence', async () => {
   const sitemap = (rawText: string) => analyzeSitemapXml({ rawText, found: true, url: 'https://example.com/sitemap.xml', source: 'robots.txt', httpStatus: 200 });
   assert.equal(sitemap('<urlset><url><loc>https://example.com/').state, 'invalid');
-  const index = sitemap('<sitemapindex><sitemap><loc>https://example.com/a.xml</loc></sitemap></sitemapindex>');
+  const index = sitemap('<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><sitemap><loc>https://example.com/a.xml</loc></sitemap></sitemapindex>');
   assert.equal(index.urlEntryCount, 0);
   assert.equal(index.sitemapEntryCount, 1);
   const llms = analyzeLlmsTxt({ rawText: '# Guide\n- [本](../book)', found: true, httpStatus: 200, contentType: 'text/plain', fullTxtFound: false, url: 'https://example.com/docs/llms.txt' });
@@ -880,7 +880,8 @@ test('BOT_DETAILED_GUIDES covers all 13 bots with deep beginner guides, valid sn
     assert.ok(guide.whatAiAndBotLooksFor.length >= 2);
     assert.ok(guide.vibeCodingPitfall.length >= 30);
     assert.ok(guide.recommendedBySiteType.length >= 2);
-    assert.ok(guide.robotsAllowSnippet.includes(`User-agent: ${definition.userAgent}`));
+    assert.ok(guide.robotsAllowSnippet.includes(definition.userAgent));
+    assert.ok(guide.robotsAllowSnippet.split('\n').every(line => line.trimStart().startsWith('#')));
     assert.ok(guide.robotsDisallowSnippet.includes(`User-agent: ${definition.userAgent}`));
     assert.ok(guide.officialDocUrl.startsWith('https://'));
     assert.ok(guide.relatedConfusions.length >= 1);

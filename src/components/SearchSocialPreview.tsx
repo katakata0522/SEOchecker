@@ -85,10 +85,13 @@ export function SearchSocialPreview({ report }: SearchSocialPreviewProps) {
     report.meta.description ||
     'og:description 未設定（SNS共有時に説明文が表示されない場合があります）';
 
-  const ogImageStatusNote = !rawOgImage
+  const embeddedImage = report.sharedImageOmitted || /^data:/i.test(rawOgImage?.trim() ?? '');
+  const ogImageStatusNote = embeddedImage
+    ? 'og:image に画像データが埋め込まれています。共有先が画像を取得できるよう、公開画像の絶対URLを指定してください。'
+    : !rawOgImage
     ? 'og:image 未設定（画像なしの簡易リンクになります）'
     : !isAbsoluteOgImage
-      ? `相対パス指定（${rawOgImage}）のため、X・LINE等で画像が表示されない可能性があります`
+      ? `画像のURL指定（${(rawOgImage ?? '').slice(0, 160)}）のため、X・LINE等で画像が表示されない可能性があります`
       : skipImageLoad
         ? 'サンプル／仮ドメインURLのため画像読み込みを省略しています（絶対URL形式は有効）'
         : needsImageRequest

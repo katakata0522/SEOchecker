@@ -3,6 +3,7 @@ import type {
   BotDefinition,
   RobotsAnalysis,
   RobotsGeneratorConfig,
+  RedirectHop,
 } from './types.ts';
 
 export const BOT_DEFINITIONS: BotDefinition[] = [
@@ -276,6 +277,13 @@ function selectRobotsRule(rules: RobotsRule[], pathToCheck: string): RobotsRule 
   return winningRule;
 }
 
+// Google treats a version suffix and a trailing wildcard as equivalent product tokens.
+function policyAgentKey(agent: string): string {
+  const key = agent.toLowerCase();
+  const base = key.replace(/(?:\/[^\s]*|\*)$/, '');
+  return BOT_DEFINITIONS.some(bot => bot.provider === 'Google' && bot.userAgent.toLowerCase() === base) ? base : key;
+}
+
 export function evaluateBotAgainstRobots(
   parsed: ParsedRobotsFile,
   bot: BotDefinition,
@@ -291,7 +299,7 @@ export function evaluateBotAgainstRobots(
   const trainingGroups = parsed.groups.filter(g => g.agents.includes('__usage_ai-training'));
 
   for (const group of parsed.groups) {
-    const exactMatch = group.agents.find((a) => a === targetUa || (bot.provider === 'Google' && a.replace(/(?:\/[^\s]*|\*)$/, '') === targetUa));
+    const exactMatch = group.agents.find((a) => policyAgentKey(a) === targetUa);
     if (exactMatch) {
       matchedSpecificAgent = bot.userAgent;
       specificRules.push(...group.rules);
@@ -431,6 +439,16 @@ export function formatBotCount(count: number | null, total: number, suffix = '')
   return count === null ? '判定不能' : `${count} / ${total}${suffix}`;
 }
 
+export function redirectCrawlIssue(chain?: RedirectHop[]) {
+  const earlier = chain?.slice(0, -1) ?? [];
+  const blocked = earlier.filter(hop => hop.blockedSearchBots?.length);
+  const unknown = earlier.filter(hop => hop.blockedSearchBots === null);
+  if (!blocked.length && !unknown.length) return null;
+  const detail = [...blocked.map(hop => hop.url + ' で ' + hop.blockedSearchBots!.join('・') + ' を拒否'),
+    ...unknown.map(hop => hop.url + ' の巡回設定は判定不能')].join('。');
+  return { blocked: blocked.length > 0, headline: blocked.length ? '転送元で検索ボットの巡回が拒否されています' : '転送元の巡回可否は判定不能です', detail };
+}
+
 export function getBlockedSearchBots(robots: RobotsAnalysis): BotAccessResult[] {
   return robots.bots.filter(bot =>
     (bot.role === 'search' || bot.role === 'ai-search') && bot.status === 'blocked'
@@ -539,8 +557,8 @@ export function generateRobotsTxt(config: RobotsGeneratorConfig): string {
   output.push(...original.preamble);
   const wildcardRules = original.groups.filter(g => g.agents.includes('*')).flatMap(g => g.lines)
     .filter(line => /^(allow|disallow)\s*:/i.test(line.trim()));
-  const knownAgents = new Set(original.groups.flatMap(g => g.agents.map(a => a.toLowerCase())));
-  const policies = new Map(Object.entries(config.botPolicies).map(([ua, policy]) => [ua.toLowerCase(), policy]));
+  const knownAgents = new Set(original.groups.flatMap(g => g.agents.map(policyAgentKey)));
+  const policies = new Map(Object.entries(config.botPolicies).map(([ua, policy]) => [policyAgentKey(ua), policy]));
   if (!knownAgents.has('*')) original.groups.unshift({ agents: ['*'], lines: [] });
   for (const bot of BOT_DEFINITIONS) {
     const ua = bot.userAgent.toLowerCase();
@@ -553,7 +571,7 @@ export function generateRobotsTxt(config: RobotsGeneratorConfig): string {
     // Split shared groups only when their resulting directives differ.
     const variants = new Map<string, string[]>();
     for (const agent of group.agents) {
-      const policy = policies.get(agent.toLowerCase());
+      const policy = policies.get(policyAgentKey(agent));
       const common = agent === '*';
       const rules: string[] = [];
       for (const line of group.lines) {

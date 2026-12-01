@@ -1,5 +1,8 @@
 import { ANALYSIS_VERSION } from './src/shared/reportVersion.ts';
-import dns from 'node:dns/promises';
+import { decodeBuffer } from 'encoding-sniffer';
+import { gunzip } from 'node:zlib';
+import { promisify } from 'node:util';
+import { decodeHttpBody, requestPublic } from './src/server/publicHttp.ts';
 import express from 'express';
 import { readFile } from 'node:fs/promises';
 import { renderPublicPage } from './src/shared/publicPage.ts';
@@ -14,18 +17,16 @@ import {
   detectPageHtmlUnavailable,
 } from './src/shared/htmlAnalyzer.ts';
 import { BOT_DETAILED_GUIDES } from './src/shared/botGuides.ts';
-import { analyzeRobotsTxt } from './src/shared/robotsParser.ts';
+import { analyzeRobotsTxt, getBlockedSearchBots } from './src/shared/robotsParser.ts';
 import type { InspectionReport, RedirectHop, LlmsTxtAnalysis, SitemapAnalysis } from './src/shared/types.ts';
 import {
-  isBlockedIpAddress,
   normalizeAndValidateInputUrl,
 } from './src/shared/urlSecurity.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const USER_AGENT =
-  'CrawlLensInspector/1.0';
+const unzip = promisify(gunzip);
 const MAX_REDIRECTS = 5;
 const FETCH_TIMEOUT_MS = 8500;
 const MAX_HTML_BYTES = 1_500_000;
@@ -56,178 +57,65 @@ function checkRateLimit(clientKey: string): boolean {
   return true;
 }
 
-async function assertPublicDnsResolution(urlStr: string): Promise<void> {
-  const parsed = new URL(urlStr);
-  const host = parsed.hostname.replace(/^\[|\]$/g, '');
-
-  if (isBlockedIpAddress(host)) {
-    throw new Error('プライベートIPやローカルアドレスは安全のため診断できません。');
-  }
-
-  let addresses: { address: string }[];
-  try {
-    addresses = await dns.lookup(host, { all: true, verbatim: true });
-  } catch {
-    throw new Error(`ドメイン「${host}」の名前解決（DNS）に失敗しました。URLをご確認ください。`);
-  }
-
-  if (!addresses || addresses.length === 0) {
-    throw new Error(`ドメイン「${host}」の接続先が見つかりませんでした。`);
-  }
-
-  for (const record of addresses) {
-    if (isBlockedIpAddress(record.address)) {
-      throw new Error(
-        '指定されたドメインは内部ネットワークを指しているため安全のため診断を中断しました。'
-      );
-    }
-  }
+function headerLines(value?: string | string[]): string[] {
+  return Array.isArray(value) ? value : value ? [value] : [];
 }
 
-function headersToLowerMap(headers: Headers): Record<string, string> {
-  const result: Record<string, string> = {};
-  headers.forEach((v, k) => {
-    result[k.toLowerCase()] = v;
-  });
-  return result;
-}
-
-function decodeResponseBytes(bytes: Uint8Array, contentType: string): string {
-  const charsetMatch = contentType.match(/charset\s*=\s*["']?([^;"'\s]+)/i);
-  const declared = charsetMatch?.[1]?.trim().toLowerCase();
-  if (declared && declared !== 'utf-8' && declared !== 'utf8') {
-    try {
-      return new TextDecoder(declared, { fatal: false }).decode(bytes);
-    } catch {
-      // Unsupported charset falls back cleanly to UTF-8
-    }
+async function readResponseBody(body: AsyncIterable<Buffer>, limit: number, contentType: string, kind: 'page' | 'text' | 'sitemap') {
+  let length = 0, truncated = false;
+  const chunks: Buffer[] = [];
+  for await (const chunk of body) {
+    const remaining = limit - length;
+    chunks.push(chunk.subarray(0, remaining));
+    length += Math.min(chunk.length, remaining);
+    if (chunk.length > remaining) { truncated = true; break; }
   }
-  return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
-}
-
-async function readBodyLimited(response: Response, maxBytes: number): Promise<{ body: string; truncated: boolean }> {
-  if (!response.body) return { body: '', truncated: false };
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  let truncated = false;
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (value) {
-      const remaining = maxBytes - total;
-      if (remaining <= 0) {
-        truncated = true;
-        void reader.cancel().catch(() => {});
-        break;
-      }
-      if (value.byteLength > remaining) {
-        chunks.push(value.subarray(0, remaining));
-        total += remaining;
-        truncated = true;
-        void reader.cancel().catch(() => {});
-        break;
-      }
-      chunks.push(value);
-      total += value.byteLength;
-    }
+  let bytes: Buffer = Buffer.concat(chunks, length);
+  // A .gz sitemap is a compressed file, independent of HTTP Content-Encoding.
+  if (kind === 'sitemap' && bytes[0] === 0x1f && bytes[1] === 0x8b) {
+    if (truncated) return { body: '', truncated: true };
+    try { bytes = await unzip(bytes, { maxOutputLength: limit }); }
+    catch (err) { return { body: '', truncated: (err as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE' }; }
   }
-
-  const combined = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    combined.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return { body: decodeResponseBytes(combined, response.headers.get('content-type') ?? ''), truncated };
+  const declared = /charset\s*=\s*["']?([^;"'\s]+)/i.exec(contentType)?.[1];
+  const html = kind === 'page' && (!contentType || /(?:html|xhtml)/i.test(contentType) || /<(?:!doctype html|html)\b/i.test(bytes.subarray(0, 200).toString('latin1')));
+  if (html) return { body: decodeBuffer(bytes, { transportLayerEncodingLabel: declared, defaultEncoding: 'UTF-8' }), truncated };
+  let decoder: TextDecoder;
+  try { decoder = new TextDecoder(declared || 'utf-8'); } catch { decoder = new TextDecoder(); }
+  return { body: decoder.decode(bytes), truncated };
 }
 
-interface SafeFetchResult {
-  finalUrl: string;
-  status: number;
-  redirectCount: number;
-  redirectChain: RedirectHop[];
-  elapsedMs: number;
-  headers: Record<string, string>;
-  body: string;
-  truncated: boolean;
-}
-
-async function safeFetchPublicUrl(
-  initialUrl: string,
-  maxBytes: number,
-  acceptHeader: string
-): Promise<SafeFetchResult> {
+async function safeFetchPublicUrl(initialUrl: string, maxBytes: number, accept: string, kind: 'page' | 'text' | 'sitemap' = 'page') {
   let currentUrl = initialUrl;
-  let redirectCount = 0;
   const redirectChain: RedirectHop[] = [];
   const startedAt = Date.now();
-
-  while (redirectCount <= MAX_REDIRECTS) {
-    const validated = normalizeAndValidateInputUrl(currentUrl);
-    if (!validated.ok || !validated.normalizedUrl) {
-      throw new Error(validated.error ?? '安全でないリダイレクト先が検出されました。');
-    }
-    currentUrl = validated.normalizedUrl;
-    await assertPublicDnsResolution(currentUrl);
-
-    const response = await fetch(currentUrl, {
-      method: 'GET',
-      redirect: 'manual',
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-      headers: {
-        'User-Agent': USER_AGENT,
-        Accept: acceptHeader,
-        'Accept-Language': 'ja,en;q=0.8',
-      },
-    });
-
-    redirectChain.push({ url: currentUrl, status: response.status });
-
-    if (response.status >= 300 && response.status < 400) {
-      const location = response.headers.get('location');
-      if (!location) {
-        const body = await readBodyLimited(response, maxBytes);
-        return {
-          finalUrl: currentUrl,
-          status: response.status,
-          redirectCount,
-          redirectChain,
-          elapsedMs: Date.now() - startedAt,
-          headers: headersToLowerMap(response.headers),
-          ...body,
-        };
-      }
-      if (redirectCount === MAX_REDIRECTS) {
-        throw new Error('リダイレクト回数が上限（5回）を超えました。');
-      }
-      try {
-        currentUrl = new URL(location, currentUrl).toString();
-      } catch {
-        throw new Error('不正なリダイレクトURLが返されました。');
-      }
-      redirectCount += 1;
+  for (let redirectCount = 0; ; redirectCount++) {
+    const { response, url } = await requestPublic(currentUrl, accept, AbortSignal.timeout(FETCH_TIMEOUT_MS));
+    currentUrl = url;
+    const status = response.statusCode;
+    redirectChain.push({ url: currentUrl, status });
+    const location = headerLines(response.headers.location)[0];
+    if ([301, 302, 303, 307, 308].includes(status) && location) {
+      response.body.on('error', () => {}).destroy();
+      if (redirectCount === MAX_REDIRECTS) throw new Error('リダイレクト回数が上限（5回）を超えました。');
+      currentUrl = new URL(location, currentUrl).href;
       continue;
     }
-
-    const body = await readBodyLimited(response, maxBytes);
-
-    return {
-      finalUrl: currentUrl,
-      status: response.status,
-      redirectCount,
-      redirectChain,
-      elapsedMs: Date.now() - startedAt,
-      headers: headersToLowerMap(response.headers),
-      ...body,
-    };
+    const headers: Record<string,string> = {};
+    for (const [key, value] of Object.entries(response.headers)) headers[key] = headerLines(value).join(', ');
+    let body;
+    try {
+      const decoded = decodeHttpBody(response.body, headers['content-encoding'] ?? '', status);
+      body = await readResponseBody(decoded, maxBytes, headers['content-type'] ?? '', kind);
+    } finally {
+      if (!response.body.destroyed) response.body.on('error', () => {}).destroy();
+    }
+    return { ...body, finalUrl: currentUrl, status, redirectCount, redirectChain, elapsedMs: Date.now() - startedAt, headers,
+      robotsHeaders: headerLines(response.headers['x-robots-tag']), linkHeaders: headerLines(response.headers.link) };
   }
-
-  throw new Error('リダイレクト回数が上限を超えました。');
 }
 
-async function safeFetchOptionalAsset(url: string, limit = MAX_TEXT_BYTES): Promise<{
+async function safeFetchOptionalAsset(url: string, limit = MAX_TEXT_BYTES, kind: 'text' | 'sitemap' = 'text'): Promise<{
   found: boolean;
   status: number | null;
   contentType: string;
@@ -239,7 +127,7 @@ async function safeFetchOptionalAsset(url: string, limit = MAX_TEXT_BYTES): Prom
     const res = await safeFetchPublicUrl(
       url,
       limit,
-      'text/plain, application/xml, text/xml, */*;q=0.5'
+      'text/plain, application/xml, text/xml, */*;q=0.5', kind
     );
     return {
       found: res.status >= 200 && res.status < 300,
@@ -259,6 +147,24 @@ async function safeFetchOptionalAsset(url: string, limit = MAX_TEXT_BYTES): Prom
       error: err instanceof Error ? err.message : '取得失敗',
     };
   }
+}
+
+async function robotsAlongChain(chain: RedirectHop[]) {
+  const assets = new Map<string, ReturnType<typeof safeFetchOptionalAsset>>();
+  const analyses = await Promise.all(chain.map(async hop => {
+    const page = new URL(hop.url);
+    const url = page.origin + '/robots.txt';
+    if (!assets.has(url)) assets.set(url, safeFetchOptionalAsset(url, MAX_ROBOTS_BYTES));
+    const asset = await assets.get(url)!;
+    const html = asset.found && (/text\/html/i.test(asset.contentType) || /^(?:<!doctype html|<html[\s>])/i.test(asset.body.trim()));
+    const analysis = analyzeRobotsTxt({ robotsUrl: url, found: asset.found && !html, truncated: asset.truncated,
+      httpStatus: asset.status, error: html ? 'robots.txt のURLからHTMLが返されました。' : asset.error,
+      rawText: html ? '' : asset.body, targetPath: page.pathname + page.search });
+    return analysis;
+  }));
+  return { robots: analyses[analyses.length - 1], redirectChain: chain.map((hop, i) => ({
+    ...hop, blockedSearchBots: analyses[i].summary.searchAllowed === null ? null : getBlockedSearchBots(analyses[i]).map(bot => bot.userAgent),
+  })) };
 }
 
 async function inspectLlms(page: URL): Promise<LlmsTxtAnalysis> {
@@ -292,7 +198,7 @@ async function inspectSitemaps(declared: string[], origin: string): Promise<Site
   const selected = candidates.slice(0, 6);
   for (let i = 0; i < selected.length; i += 3) {
     results.push(...await Promise.all(selected.slice(i, i + 3).map(async url => {
-      const res = await safeFetchOptionalAsset(url, MAX_HTML_BYTES);
+      const res = await safeFetchOptionalAsset(url, MAX_HTML_BYTES, 'sitemap');
       return analyzeSitemapXml({ url, found: res.found, httpStatus: res.status, rawText: res.body,
         truncated: res.truncated, source: declared.length ? 'robots.txt' : 'default-path' });
     })));
@@ -403,31 +309,9 @@ async function startServer() {
 
       const finalParsed = new URL(pageFetch.finalUrl);
       const origin = finalParsed.origin;
-      const targetPath = `${finalParsed.pathname}${finalParsed.search}`;
-
-      const robotsUrl = `${origin}/robots.txt`;
-      const [robotsRes, llmsTxt] = await Promise.all([
-        safeFetchOptionalAsset(robotsUrl, MAX_ROBOTS_BYTES),
-        inspectLlms(finalParsed),
+      const [{ robots, redirectChain }, llmsTxt] = await Promise.all([
+        robotsAlongChain(pageFetch.redirectChain), inspectLlms(finalParsed),
       ]);
-
-      const robotsIsHtmlFallback =
-        robotsRes.found &&
-        (robotsRes.contentType.toLowerCase().includes('text/html') ||
-          /^(?:<!doctype html|<html[\s>])/i.test(robotsRes.body.trim()));
-
-      const robots = analyzeRobotsTxt({
-        robotsUrl,
-        found: robotsRes.found && !robotsIsHtmlFallback,
-        truncated: robotsRes.truncated,
-        httpStatus: robotsRes.status,
-        error: robotsIsHtmlFallback
-          ? 'robots.txt のURLからHTMLが返されたため、巡回ルールを確認できませんでした。'
-          : robotsRes.error,
-        rawText: robotsIsHtmlFallback ? '' : robotsRes.body,
-        targetPath,
-      });
-
       const sitemap = await inspectSitemaps(robots.sitemaps, origin);
 
       const pageContentType = pageFetch.headers['content-type'] ?? '';
@@ -447,7 +331,8 @@ async function startServer() {
         : analyzeHtmlDocument({
             html: pageFetch.body,
             finalUrl: pageFetch.finalUrl,
-            xRobotsTag: pageFetch.headers['x-robots-tag'] ?? null,
+            xRobotsTag: pageFetch.robotsHeaders,
+            linkHeaders: pageFetch.linkHeaders,
           });
 
       const report: InspectionReport = {
@@ -459,7 +344,7 @@ async function startServer() {
         origin,
         httpStatus: pageFetch.status,
         redirectCount: pageFetch.redirectCount,
-        redirectChain: pageFetch.redirectChain,
+        redirectChain,
         responseTimeMs: pageFetch.elapsedMs,
         contentType: pageContentType || 'unknown',
         wafBlocked: availability.wafBlocked,
@@ -678,7 +563,7 @@ async function startServer() {
   if (vite) app.use(vite.middlewares);
   else {
     app.use(express.static(distDir, { index: false }));
-    app.get('*', (_req, res) => res.sendFile(path.join(distDir, 'index.html')));
+    app.use((_req, res) => res.status(404).type('text/plain').send('指定されたページまたはファイルが見つかりません。'));
   }
 
   const port = Number(process.env.PORT) || 3000;

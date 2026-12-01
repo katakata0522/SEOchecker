@@ -1,4 +1,5 @@
 import { SaxesParser } from 'saxes';
+import { readCanonical } from './canonical.ts';
 import { assetState } from './assetStatus.ts';
 import * as cheerio from 'cheerio';
 import type {
@@ -59,6 +60,11 @@ export function detectPageHtmlUnavailable(params: {
       unavailable: true,
       reason: wafNotice,
     };
+  }
+
+  if ([204, 205, 304].includes(params.httpStatus)) {
+    return { wafBlocked: false, wafNotice: null, unavailable: true,
+      reason: 'HTTP ' + params.httpStatus + ' は本文を返さない応答のため、HTML項目は未計測です。' };
   }
 
   if (params.httpStatus >= 400) {
@@ -235,47 +241,95 @@ function schemaTypedNode(node: unknown, inherited = false): boolean {
     /^https?:\/\/schema\.org\/[A-Za-z][\w-]*$/.test(type))) || schemaTypedNode(obj['@graph'], schema);
 }
 
-function indexability(directives: { agent: string; value: string }[], header: string | null, manual: boolean): SeoCheckItem {
+function parseServingDate(raw: string): number | null {
+  const value = raw.trim();
+  // Avoid JS coercions like Date.parse("1") and invalid calendar days rolling into March.
+  const iso = /^(\d{4})-(\d{2})-(\d{2})(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/i.exec(value);
+  if (iso) {
+    const date = iso[1] + '-' + iso[2] + '-' + iso[3];
+    const midnight = Date.parse(date);
+    if (!Number.isFinite(midnight) || new Date(midnight).toISOString().slice(0, 10) !== date) return null;
+  } else {
+    const month = /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/i.exec(value);
+    if (!month) return null;
+    const before = value.slice(0, month.index), after = value.slice(month.index + month[0].length);
+    const dayFirst = /(?:^|\D)(\d{1,2})[\s-]+$/.exec(before);
+    const monthFirst = /^[\s-]+(\d{1,2})[,\s-]+(\d{4})\b/.exec(after);
+    const day = Number(dayFirst?.[1] ?? monthFirst?.[1]);
+    const yearText = dayFirst ? /^[\s-]+(\d{4}|\d{2})\b/.exec(after)?.[1] : monthFirst?.[2];
+    if (!yearText || !day) return null;
+    const yr = Number(yearText);
+    const year = yearText.length === 4 ? yr : yr < 50 ? 2000 + yr : 1900 + yr;
+    const index = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ').indexOf(month[1].slice(0, 3).toLowerCase());
+    if (day > new Date(Date.UTC(year, index + 1, 0)).getUTCDate()) return null;
+  }
+  const utc = iso && value.length > 10 && !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) ? value + 'Z' : value;
+  const timestamp = Date.parse(utc);
+  return Number.isFinite(timestamp) ? timestamp : null;
+}
+
+function indexability(directives: { agent: string; value: string }[], header: string | string[] | null, manual: boolean): SeoCheckItem {
   const rules = [...directives];
-  let agent = 'robots';
-  for (const field of (header ?? '').split(',')) {
-    let value = field.trim().toLowerCase();
-    const prefix = /^([\w*-]+)\s*:\s*(.*)$/.exec(value);
-    if (prefix && !['max-snippet', 'max-image-preview', 'max-video-preview', 'unavailable_after'].includes(prefix[1])) {
-      agent = prefix[1] === '*' ? 'robots' : prefix[1];
-      value = prefix[2];
+  // Each header line starts a new scope. A comma after an RFC date's weekday stays in the date.
+  for (const line of Array.isArray(header) ? header : header ? [header] : []) {
+    let agent = 'robots';
+    for (const part of line.split(/,\s*(?=[A-Za-z_*][\w*-]*(?:\s*:|\s*(?:,|$)))/)) {
+      let value = part.trim().toLowerCase();
+      const prefix = /^([\w*-]+)\s*:\s*(.*)$/.exec(value);
+      if (prefix && !['max-snippet', 'max-image-preview', 'max-video-preview', 'unavailable_after'].includes(prefix[1])) {
+        agent = prefix[1] === '*' ? 'robots' : prefix[1];
+        value = prefix[2];
+      }
+      if (value) rules.push({ agent, value });
     }
-    if (value) rules.push({ agent, value });
   }
   const excluded = new Set<string>();
   const snippets = new Set<string>();
   const images = new Set<string>();
+  const deadlineNotes: string[] = [];
+  let expiredForGoogle = false;
+  const measuredAt = Date.now();
   for (const rule of rules) {
     const tokens = rule.value.toLowerCase().replace(/\s*:\s*/g, ':').split(/[,\s]+/);
     if (tokens.includes('noindex') || tokens.includes('none')) excluded.add(rule.agent);
     if (tokens.includes('max-image-preview:none')) images.add(rule.agent);
     if (tokens.includes('nosnippet') || tokens.includes('max-snippet:0')) snippets.add(rule.agent);
+    for (const part of rule.value.split(/,\s*(?=[A-Za-z_*][\w*-]*(?:\s*:|\s*(?:,|$)))/)) {
+      const match = /(?:^|\s)unavailable_after\s*:\s*(.*)$/i.exec(part);
+      if (!match) continue;
+      const date = parseServingDate(match[1]);
+      const target = rule.agent === 'robots' || rule.agent === 'googlebot' ? 'Google検索' : rule.agent;
+      if (date === null) deadlineNotes.push(target + 'の掲載期限の日付を解釈できません。');
+      else if (target !== 'Google検索' && target !== 'googlebot-news') deadlineNotes.push(target + ' 宛てに掲載期限の指定があります。提供元の対応を確認してください。');
+      else {
+        const expired = date <= measuredAt;
+        if (expired && target === 'Google検索') expiredForGoogle = true;
+        deadlineNotes.push(target + 'の掲載期限（' + match[1].trim() + '）' + (expired ? 'が過ぎています。' : 'が設定されています。'));
+      }
+    }
   }
   const universal = excluded.has('robots');
-  const affected = [...excluded].join('・');
   const evidence = rules.map(r => r.agent + ': ' + r.value).join(' / ');
+  const notes = [...deadlineNotes];
+  if (universal) notes.push('共通の noindex / none 指定があります。検索に公開する意図がある場合は設定を確認してください。');
+  else if (excluded.size) notes.push([...excluded].join('・') + ' 宛ての登録制限です。各サービスが対応する指示と公開方針を確認してください。');
+  if (snippets.size) notes.push([...snippets].join('・') + ' 宛ての抜粋制限があります。');
+  if (images.size) notes.push([...images].join('・') + ' 宛てに画像プレビューを非表示にする指定があります。');
+  if (!excluded.size && !deadlineNotes.length) notes.push('解析した指示には検索登録を拒否する指定が見つかりませんでした。');
+  if (manual) notes.push('HTTP ヘッダーは未計測です。');
   return {
     id: 'indexability', priority: 'critical', category: 'index', label: '検索登録・抜粋の指示',
-    status: universal ? 'fail' : excluded.size || snippets.size ? 'warn' : 'pass',
+    status: universal || expiredForGoogle ? 'fail' : excluded.size || snippets.size || deadlineNotes.length ? 'warn' : 'pass',
     observed: evidence || '解析した範囲に noindex 指定なし',
-    guidance: (universal ? '共通の noindex / none 指定があります。検索に公開する意図がある場合は設定を確認してください。'
-      : excluded.size ? affected + ' 宛ての登録制限です。各サービスが対応する指示と公開方針を確認してください。'
-      : snippets.size ? [...snippets].join('・') + ' 宛ての抜粋制限があります。登録拒否は検出されませんでした。'
-      : images.size ? [...images].join('・') + ' 宛てに画像プレビューを非表示にする指定があります。検索登録を拒否する指示は見つかりませんでした。'
-      : '解析した指示には検索登録を拒否する指定が見つかりませんでした。') +
-      (manual ? ' HTTP ヘッダーは未計測です。' : ''),
+    guidance: notes.join(' '), expiredForGoogle,
   };
 }
 
 export function analyzeHtmlDocument(params: {
   html: string;
   finalUrl: string;
-  xRobotsTag: string | null;
+  xRobotsTag: string | string[] | null;
+  linkHeaders?: string[];
   manual?: boolean;
 }): {
   meta: PageMetaSummary;
@@ -318,18 +372,11 @@ export function analyzeHtmlDocument(params: {
     return null;
   };
 
-  const title = $('title').first().text().replace(/\s+/g, ' ').trim();
+  const title = $('head > title').first().text().replace(/\s+/g, ' ').trim();
   const description = getMetaContent('name', 'description') ?? '';
 
-  let canonical: string | null = null;
-  $('link[rel]').each((_, el) => {
-    if (canonical !== null) return;
-    const relTokens = ($(el).attr('rel') ?? '').toLowerCase().split(/\s+/);
-    if (relTokens.includes('canonical')) {
-      const href = $(el).attr('href')?.trim();
-      if (href) canonical = href;
-    }
-  });
+  const canonicalResult = readCanonical($, params.finalUrl, params.linkHeaders ?? []);
+  const { canonical, resolvedCanonical } = canonicalResult;
 
   const directives = ['robots', 'googlebot', 'googlebot-news', 'bingbot', 'oai-searchbot', 'perplexitybot',
     'claude-searchbot', 'gptbot', 'claudebot', 'google-extended'].flatMap(agent =>
@@ -478,55 +525,6 @@ export function analyzeHtmlDocument(params: {
   // Build factual SEO checklist separated by critical vs recommended priority
   const isHttps = params.finalUrl.startsWith('https://');
 
-  // Evaluate canonical validity and self-referencing match
-  const normalizeComparableUrl = (raw: string): string | null => {
-    try {
-      const u = new URL(raw);
-      if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
-      u.hash = '';
-      return u.href;
-    } catch {
-      return null;
-    }
-  };
-
-  let resolvedCanonical: string | null = null;
-  if (canonical) {
-    try {
-      const declaredBase = $('base[href]').first().attr('href');
-      const base = declaredBase ? new URL(declaredBase, params.finalUrl || undefined).href : params.finalUrl;
-      resolvedCanonical = normalizeComparableUrl(new URL(canonical, base || undefined).href);
-    } catch { /* Invalid base or canonical URL. */ }
-  }
-  let canonicalStatus: 'pass' | 'warn' = 'warn';
-  let canonicalObserved = canonical ? canonical : '未設定';
-  let canonicalGuidance =
-    'パラメータ付きURL等での重複評価を防ぐため、<link rel="canonical">の設定が推奨されます。';
-
-  if (canonical) {
-    const isAbsoluteCanonical = /^https?:\/\//i.test(canonical);
-    const normCanonical = normalizeComparableUrl(canonical);
-    const normFinal = normalizeComparableUrl(params.finalUrl);
-    if (!isAbsoluteCanonical || !normCanonical) {
-      canonicalStatus = 'warn';
-      canonicalObserved = `${canonical}（相対パスまたは不正なURL）`;
-      canonicalGuidance =
-        '正規URLには絶対URLを推奨します。指定先を意図どおり解決できるか確認してください。';
-    } else if (!normFinal) {
-      canonicalObserved = canonical;
-      canonicalGuidance = '想定URLが未入力のため、自己参照かは確認できません。';
-    } else if (normCanonical !== normFinal) {
-      canonicalStatus = 'warn';
-      canonicalObserved = `別URLを指定中：${canonical}`;
-      canonicalGuidance =
-        '診断対象URLとは異なるURLが正規URL（canonical）に指定されています。重複ページの統合など意図的な設定でない場合、このページが検索結果から除外される原因になります。';
-    } else {
-      canonicalStatus = 'pass';
-      canonicalObserved = canonical;
-      canonicalGuidance = '診断URL自身を正規URLとして正しく宣言しています。';
-    }
-  }
-
   const httpUrl = (value: string | null) => {
     try { return !!value && /^https?:$/.test(new URL(value).protocol); } catch { return false; }
   };
@@ -615,9 +613,9 @@ export function analyzeHtmlDocument(params: {
       priority: 'recommended',
       category: 'index',
       label: 'canonical（正規URL）宣言',
-      status: canonicalStatus,
-      observed: canonicalObserved,
-      guidance: canonicalGuidance,
+      status: canonicalResult.status,
+      observed: canonicalResult.observed,
+      guidance: canonicalResult.guidance,
     },
     {
       id: 'lang-viewport',
@@ -662,7 +660,7 @@ export function analyzeHtmlDocument(params: {
       canonical,
       resolvedCanonical,
       metaRobots,
-      xRobotsTag: params.xRobotsTag,
+      xRobotsTag: Array.isArray(params.xRobotsTag) ? params.xRobotsTag.join('\n') : params.xRobotsTag,
       htmlLang,
       viewport,
       ogType,
@@ -770,7 +768,7 @@ export function analyzeSitemapXml(params: {
     if (!stack.length) {
       root = tag.local;
       rootNamespace = tag.uri;
-      if (!['urlset', 'sitemapindex'].includes(root) || (rootNamespace && rootNamespace !== 'http://www.sitemaps.org/schemas/sitemap/0.9')) throw new Error('Invalid sitemap root');
+      if (!['urlset', 'sitemapindex'].includes(root) || rootNamespace !== 'http://www.sitemaps.org/schemas/sitemap/0.9') throw new Error('Invalid sitemap root');
     }
     const name = tag.uri === rootNamespace ? tag.local : '';
     stack.push(name);

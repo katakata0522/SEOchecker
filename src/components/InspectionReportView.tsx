@@ -41,7 +41,7 @@ import type {
 } from '../shared/types';
 import { getBotGuideHref } from '../shared/botGuides';
 import { buildPdfDocumentTitle } from '../shared/reportShare';
-import { botPolicyNote, formatBotCount, robotsEvidenceNote } from '../shared/robotsParser';
+import { botPolicyNote, formatBotCount, redirectCrawlIssue, robotsEvidenceNote } from '../shared/robotsParser';
 import {
   buildPriorityActions,
   buildThresholdMetrics,
@@ -652,7 +652,9 @@ export function InspectionReportView({
                 ? '紹介文'
                 : 'SNS画像(OGP)'
         );
+  const routeIssue = redirectCrawlIssue(report.redirectChain);
   const infraIssues: string[] = [];
+  if (routeIssue) infraIssues.push(routeIssue.headline);
   const { searchAllowed, searchTotal, aiSearchAllowed, aiSearchTotal, aiTrainingBlocked, aiTrainingTotal } = report.robots.summary;
   const searchBlocked = searchAllowed !== null && searchAllowed < searchTotal;
   if (searchBlocked || report.robots.summary.hasAccidentalAiSearchBlock) infraIssues.push('robots.txt の巡回設定');
@@ -743,6 +745,7 @@ export function InspectionReportView({
           <div className="font-mono break-all">
             <span className="font-sans font-semibold text-slate-700">診断対象URL：</span>
             {reportTargetLabel(report)}
+            {report.redirectCount > 0 && <div>入力URL：{report.inputUrl}</div>}
           </div>
         </div>
       </div>
@@ -757,12 +760,13 @@ export function InspectionReportView({
               <span className="ml-1.5 text-xs text-blue-800/90">
                 （診断日時：{new Date(report.inspectedAt).toLocaleString('ja-JP')}）
               </span>
+              {report.sharedImageOmitted && <p className="mt-1 text-xs">共有リンクでは埋め込み画像を省略しています。画像の診断結果は下の表で確認できます。</p>}
             </div>
           </div>
           {!report.isDemo && !report.isManual && onReinspectUrl && (
             <button
               type="button"
-              onClick={() => onReinspectUrl(report.finalUrl)}
+              onClick={() => onReinspectUrl(report.inputUrl || report.finalUrl)}
               className="inline-flex min-h-[34px] items-center gap-1.5 self-start rounded-lg border border-blue-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#1D4ED8] hover:bg-blue-50 whitespace-nowrap shrink-0 sm:self-auto"
             >
               <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -887,7 +891,7 @@ export function InspectionReportView({
                     {onReinspectUrl && (
                       <button
                         type="button"
-                        onClick={() => onReinspectUrl(report.finalUrl)}
+                        onClick={() => onReinspectUrl(report.inputUrl || report.finalUrl)}
                         className="inline-flex items-center gap-1 font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap"
                       >
                         <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1344,7 +1348,7 @@ export function InspectionReportView({
               <TermTooltip termId="robots-txt">robots.txt</TermTooltip>）
             </h2>
             <p className="mt-1 text-[13.5px] leading-relaxed text-slate-600">
-              このURLに対する{report.robots.bots.length}種の robots.txt 上の指定を示します。利用者が依頼した取得や、収集済みデータの利用には提供元ごとの扱いがあります。実際の訪問・学習・引用は未計測です。
+              {report.redirectCount > 0 ? '最終URL' : 'このURL'}に対する{report.robots.bots.length}種の robots.txt 上の指定を示します。利用者が依頼した取得や、収集済みデータの利用には提供元ごとの扱いがあります。実際の訪問・学習・引用は未計測です。
               <span className="print-hidden">下のカードをクリックすると役割で絞り込めます。</span>
             </p>
           </div>
@@ -1412,8 +1416,17 @@ export function InspectionReportView({
           </div>
         )}
 
+        {routeIssue && <p className="border-b border-slate-200 px-6 py-3 text-sm"><strong>{routeIssue.headline}。</strong> {routeIssue.detail}</p>}
+        <table className="audit-print-table bot-print-table" aria-label="ボット別の巡回設定">
+          <thead><tr><th>ボット名 / User-Agent</th><th>役割</th><th>判定</th><th>判定の根拠</th></tr></thead>
+          <tbody>{report.robots.bots.map(bot => <tr key={bot.userAgent}>
+            <td><strong>{bot.name}</strong><small>{bot.userAgent} · {bot.provider}</small></td>
+            <td>{bot.roleLabel}</td><td><BotStatusLabel status={bot.status} /></td>
+            <td>{bot.note}<small>{botPolicyNote(bot.userAgent)}</small></td>
+          </tr>)}</tbody>
+        </table>
         {/* Desktop Column Header */}
-        <div className="hidden border-b border-slate-200/80 bg-slate-50/70 px-6 py-3 text-xs font-semibold text-slate-500 md:grid md:grid-cols-12 md:gap-4">
+        <div className="print-hidden hidden border-b border-slate-200/80 bg-slate-50/70 px-6 py-3 text-xs font-semibold text-slate-500 md:grid md:grid-cols-12 md:gap-4">
           <div className="md:col-span-4">
             ボット名 / <TermTooltip termId="user-agent">User-Agent</TermTooltip>
           </div>
@@ -1423,7 +1436,7 @@ export function InspectionReportView({
         </div>
 
         {/* Responsive Card-on-Mobile / Table-on-Desktop Bot List */}
-        <div className="divide-y divide-slate-100">
+        <div className="print-hidden divide-y divide-slate-100">
           {effectiveBotRoleFilter === 'all'
             ? BOT_ROLE_ORDER.map((group) => {
                 const botsInGroup = report.robots.bots.filter(
@@ -1643,8 +1656,8 @@ export function InspectionReportView({
             選択中の条件に該当する確認項目はありません。
           </div>
         ) : (
-          <div>
-            {/* Column Header shown in Detailed Mode (and always in @media print via pure CSS) */}
+          <div className="print-hidden">
+            {/* Detailed screen view */}
             <div
               className={`print-keep-with-next hidden border-b border-slate-200/80 bg-slate-50/70 px-6 py-2.5 text-xs font-semibold text-slate-500 print:grid print:grid-cols-12 print:gap-5 ${
                 effectiveSeoViewMode === 'detailed' ? 'md:grid md:grid-cols-12 md:gap-5' : ''
@@ -1732,6 +1745,16 @@ export function InspectionReportView({
             )}
           </div>
         )}
+
+        {!htmlUnavailable && <table className="audit-print-table seo-print-table" aria-label="SEOのチェック項目">
+          <thead><tr><th>判定 / チェック項目</th><th>いまの設定値</th><th>見直しのヒント</th></tr></thead>
+          <tbody>{[...activeSeoIssues, ...passedSeoChecks].map(item => <Fragment key={item.id}>
+            <tr><td><StatusLabel status={item.status} /><strong className="block">{item.label}</strong>
+              <small>{item.priority === 'critical' ? '基本項目' : '補助項目'}</small></td>
+              <td>{item.observed}</td><td>{item.guidance}</td></tr>
+            {expandedRationaleIds.includes(item.id) && <tr><td colSpan={3}><SeoRationaleInlinePanel check={item} panelId={'print-reason-' + item.id} /></td></tr>}
+          </Fragment>)}</tbody>
+        </table>}
 
         {/* Headings & Image Alt Supplemental Bar (shown only when HTML was fetched) */}
         {!htmlUnavailable && (
